@@ -15,6 +15,11 @@
 <!-- AI tools are welcome, see the AI policy: https://github.com/wolfstar-project/staryl/blob/main/AI_POLICY.md
      Make sure you understand every change in this PR. If AI helped, ending the body with the disclosure line from the policy is appreciated. -->
 
+### 🧪 Testing instructions
+
+<!-- Numbered steps a reviewer can follow by hand when CI cannot show the change: setup, action, expected result.
+     Put commands and URLs on their own line. Do not list lint, typecheck or the test suite. Write "N/A" when nothing applies. -->
+
 <!----------------------------------------------------------------------
 Before creating the pull request, please make sure you do the following:
 
