@@ -94,9 +94,19 @@ export async function startExperiments(
 	const token = process.env.INTERNAL_RING_TOKEN;
 	if (!url || !token) return;
 
+	let snapshotUrl: string;
+	try {
+		snapshotUrl = new URL("/experiments/snapshot", url).href;
+	} catch {
+		container.logger.warn(
+			"[ring] INTERNAL_RING_URL is not an absolute URL, so no experiment is on",
+		);
+		return;
+	}
+
 	experiments?.stop();
 	experiments = new ExperimentClient({
-		url: new URL("/experiments/snapshot", url).href,
+		url: snapshotUrl,
 		token,
 		botId: RingBotId,
 		fetch: options.fetch,
