@@ -147,7 +147,7 @@ These include, but are not limited to:
 
 <div id="-translating-starly">
 
-## 🉑 Translating Starly
+## 🉑 Translating Starly <a href="https://tolgee.io" target="_blank"><img src="https://docs.tolgee.io/img/badges/translate-with-tolgee.svg" alt="Translate with Tolgee" align="right"></a>
 
 We use [**Tolgee**](https://tolgee.io) to translate Starly's messages into
 different languages. If you'd like to help by contributing new translations or
