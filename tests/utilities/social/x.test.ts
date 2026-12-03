@@ -1,4 +1,5 @@
 import { createXProvider } from "#social/providers/x";
+import { container } from "@wolfstar/http-framework";
 import { expect, it, vi } from "vitest";
 const env = {
 	X_API_KEY: "key",
@@ -57,6 +58,30 @@ it("keeps revoked credentials visible as a provider failure", async () => {
 			await createXProvider({ fetch: request, env }).fetchLatest("1", null)
 		).unwrapErr(),
 	).toEqual({ _tag: "AuthFailed" });
+});
+it("logs why X refused a lookup, without the credentials", async () => {
+	const warn = vi.spyOn(container.logger, "warn").mockImplementation(() => {});
+	const request = vi.fn<typeof fetch>().mockResolvedValue(
+		Response.json(
+			{
+				title: "CreditsDepleted",
+				detail: "Your enrolled account does not have any credits",
+				type: "about:blank",
+			},
+			{ status: 402 },
+		),
+	);
+	expect(
+		(
+			await createXProvider({ fetch: request, env }).validateTarget("@owner")
+		).unwrapErr(),
+	).toEqual({ _tag: "TargetUnreachable" });
+	expect(warn).toHaveBeenCalledOnce();
+	const message = String(warn.mock.calls[0]?.[0]);
+	expect(message).toContain("402");
+	expect(message).toContain("CreditsDepleted");
+	expect(message).not.toContain(env.X_ACCESS_TOKEN);
+	warn.mockRestore();
 });
 it.each([null, { sinceId: "19" }])(
 	"reads only the newest page, including for large accounts: %j",
