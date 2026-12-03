@@ -122,6 +122,9 @@ declare module "i18next" {
           minimumScore: "Minimum score";
         };
       };
+      "commands/shared": {
+        infoEmbedDescription: "Staryl is a Discord bot for Twitch and social notifications, built by the WolfStar Project.";
+      };
       "commands/social": {
         addDescription: "Add notifications from this provider to a channel.";
         addDuplicated: "{{REDCROSS}} That channel already follows this.";
