@@ -5,6 +5,7 @@ import {
 	startExperiments,
 	stopExperiments,
 } from "#utils/ring";
+import { container } from "@wolfstar/http-framework";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchMock = vi.fn();
@@ -137,6 +138,19 @@ describe("the experiments of Ring", () => {
 
 		expect(fetcher).not.toHaveBeenCalled();
 		expect(isExperimentEligible(key, guild)).toBe(false);
+	});
+
+	it("is on for no guild, and does not throw, when the address of Ring is not a URL", async () => {
+		vi.stubEnv("INTERNAL_RING_URL", "ring.test/guilds");
+		const fetcher = ringSends(snapshot(10_000));
+		const warn = vi.spyOn(container.logger, "warn");
+
+		await expect(startExperiments({ fetch: fetcher })).resolves.toBeUndefined();
+
+		expect(fetcher).not.toHaveBeenCalled();
+		expect(warn).toHaveBeenCalledOnce();
+		expect(isExperimentEligible(key, guild)).toBe(false);
+		warn.mockRestore();
 	});
 
 	it("reads the snapshot of Staryl from the address of Ring, with Staryl's token", async () => {
