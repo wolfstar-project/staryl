@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { initializeApp } from "#lib/setup/all";
 import { serverEventsPlugin } from "#lib/setup/serverEvents";
 import { startSocialPoller } from "#social/registry";
+import { startExperiments } from "#utils/ring";
 import { envParseInteger, envParseString } from "@wolfstar/env-utilities";
 import { Client, container } from "@wolfstar/http-framework";
 import { registerCommands } from "@wolfstar/shared-http-pieces";
@@ -45,6 +46,7 @@ const address = envParseString("HTTP_ADDRESS", "0.0.0.0");
 const port = envParseInteger("HTTP_PORT", 3000);
 await client.listen({ address, port });
 
+await startExperiments();
 startSocialPoller();
 
 console.log(

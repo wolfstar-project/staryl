@@ -16,6 +16,7 @@ minimumReleaseAge: 2880
 
 minimumReleaseAgeExclude:
   - "@wolfstar/env-utilities@2.3.1"
+  - "@wolfstar/experiments@0.1.1"
   - "@wolfstar/i18next-type-generator@3.1.6"
   - "@wolfstar/start-banner@2.1.3"
 

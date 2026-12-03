@@ -30,6 +30,16 @@ when the schema changes).
 - Unit tests use **Vitest**; run with `pnpm test` (or `pnpm test:watch`). CI
   runs `pnpm lint`, `pnpm build`, and `pnpm test`.
 
+- Experiments: Ring decides for which guilds a feature is on. `#utils/ring`'s
+  `startExperiments()` (called from `main.ts`) reads Ring's snapshot with
+  `@wolfstar/experiments` from `INTERNAL_RING_URL`'s origin
+  (`/experiments/snapshot`, `INTERNAL_RING_TOKEN`, bot id `staryl`), keeps it in
+  memory and reads it again every minute; `isExperimentEligible(key, guildId)`
+  resolves with no request and is false without Ring, before its first answer
+  or for an experiment Ring does not know. Nothing is behind an experiment yet.
+  A feature that is will name its key (`{YYYYMMDD}-staryl-{category}-{name}`, as
+  Ring made it) and have it created in Ring first.
+
 ## Cursor Cloud specific instructions
 
 ### Node.js
