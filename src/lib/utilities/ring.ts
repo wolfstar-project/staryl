@@ -1,3 +1,4 @@
+import { ExperimentClient } from "@wolfstar/experiments";
 import { container } from "@wolfstar/http-framework";
 import { Json, safeTimedFetch } from "@wolfstar/safe-fetch";
 
@@ -67,4 +68,57 @@ export function parseRingLimits(value: unknown): RingLimits {
 		maximumTwitchSubscriptions: read("maximumTwitchSubscriptions"),
 		maximumRedditSubscriptions: read("maximumRedditSubscriptions"),
 	};
+}
+
+/** The id Ring knows Staryl by: it scopes the snapshot and maps Staryl's token. */
+const RingBotId = "staryl";
+
+/**
+ * Ring's experiments, which decide for which guilds a feature is on. The snapshot is kept in
+ * memory, read again every minute and resolved with no request. `null` without
+ * `INTERNAL_RING_URL` and `INTERNAL_RING_TOKEN`, and then no experiment is on for any guild.
+ */
+let experiments: ExperimentClient | null = null;
+
+/**
+ * Starts reading Ring's snapshot of the experiments. It never throws: while Ring has not
+ * answered, no experiment is on, so the feature behind one stays off.
+ *
+ * `INTERNAL_RING_URL` ends at the guilds route (`https://ring.example/guilds`), so the snapshot's
+ * address is built from its origin.
+ */
+export async function startExperiments(
+	options: { fetch?: typeof fetch } = {},
+): Promise<void> {
+	const url = process.env.INTERNAL_RING_URL;
+	const token = process.env.INTERNAL_RING_TOKEN;
+	if (!url || !token) return;
+
+	experiments?.stop();
+	experiments = new ExperimentClient({
+		url: new URL("/experiments/snapshot", url).href,
+		token,
+		botId: RingBotId,
+		fetch: options.fetch,
+		onError: (error) =>
+			container.logger.warn(
+				"[ring] Could not read the snapshot of the experiments",
+				error,
+			),
+	});
+	await experiments.start();
+}
+
+/** Stops reading the snapshot, and forgets it: nothing is eligible after. */
+export function stopExperiments(): void {
+	experiments?.stop();
+	experiments = null;
+}
+
+/**
+ * Whether an experiment is on for a guild. A feature behind one is on only when this is true, and
+ * stays off without Ring, before its first answer, or when Ring does not know the experiment.
+ */
+export function isExperimentEligible(key: string, guildId: bigint): boolean {
+	return experiments?.isEligible(key, "guild", guildId.toString()) ?? false;
 }
