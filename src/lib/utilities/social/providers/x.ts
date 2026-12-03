@@ -12,6 +12,7 @@ import { RateLimitManager } from "@sapphire/ratelimits";
 import { err, ok, Result } from "@sapphire/result";
 import { Time } from "@sapphire/time-utilities";
 import { isObject } from "@sapphire/utilities";
+import { container } from "@wolfstar/http-framework";
 
 interface XUser {
 	id: string;
@@ -94,11 +95,12 @@ export function createXProvider(
 		});
 		if (result.isErr()) return result;
 		const response = result.unwrap();
-		return response.ok
-			? ok(response)
-			: err(
-					toHttpFailure(response.status, response.headers.get("retry-after")),
-				);
+		if (response.ok) return ok(response);
+
+		await logRefusal(url, response);
+		return err(
+			toHttpFailure(response.status, response.headers.get("retry-after")),
+		);
 	}
 	return {
 		name: SocialProviderName.X,
@@ -219,6 +221,24 @@ export function createXProvider(
 			});
 		},
 	};
+}
+
+/**
+ * Every refusal reaches a member as the same "could not reach the account", so the reason (a plan
+ * without read access, no credits left, revoked keys) is only ever visible here. Only X's own
+ * error fields are logged, never the request.
+ */
+async function logRefusal(url: URL, response: Response) {
+	const body = (await Result.fromAsync(() => response.json())).unwrapOr(null);
+	const { title, detail, type } = isObject(body)
+		? (body as { title?: unknown; detail?: unknown; type?: unknown })
+		: {};
+	container.logger.warn(
+		`[x] ${url.pathname} answered ${response.status}${[title, detail, type]
+			.filter((part): part is string => typeof part === "string")
+			.map((part) => ` - ${part}`)
+			.join("")}`,
+	);
 }
 
 /** Canonical handle spelling without making a billed user lookup. */
