@@ -1,0 +1,26 @@
+name: Milestone preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description:
+          Release version (e.g. 1.1.0 or 1.1.0-beta.1; optional v prefix)
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: milestone-preview-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    name: Preview the next release milestone
+    permissions:
+      issues: read # Read milestones, labels, and opted-in issues.
+      pull-requests: read # Required by the reusable workflow, which also supports release PR detection.
+    uses: wolfstar-project/.github/.github/workflows/reusable-milestone-preview.yml@e054abf12f49af0e04d57f26d9b4b4cfcd22a08d
+    with:
+      version: ${{ inputs.version }}
