@@ -59,7 +59,7 @@ but requires `sudo` for socket access. Start the database (once per VM session):
 
 ```bash
 sudo dockerd > /tmp/dockerd.log 2>&1 &   # only if docker daemon is not running
-sudo docker compose -f compose.dev.yml up postgres -d
+sudo docker compose -f compose.dev.yaml up postgres -d
 ```
 
 The compose file creates database **`staryl`** (not `starly` from the template
@@ -76,10 +76,15 @@ pnpm prisma:generate
 pnpm exec prisma db push
 ```
 
-`compose.dev.yml` no longer defines a Redis service (removed); the stray
-`REDIS_HOST` env var on the `staryl` service is unreferenced in `src/` today.
-The unused `ioredis` dependency has been removed. Postgres is the only required
-backing service for local dev.
+`compose.dev.yaml` defines no Redis service, and the unused `ioredis` dependency
+has been removed. Postgres is the only required backing service for local dev.
+Its ports are bound to `127.0.0.1`, and
+`docker compose -f compose.dev.yaml up --build` also builds and starts the bot
+in a container, with `DATABASE_URL` pointing at the `postgres` service.
+
+The `pnpm` image tag in the `Dockerfile` follows `packageManager` in
+`package.json`. The runtime image has no pnpm: run scripts there with `node` or
+`node_modules/.bin/*`.
 
 The Docker image carries the schema and the Prisma CLI. Production runs
 `node_modules/.bin/prisma db push` as Railway's pre-deploy command, against

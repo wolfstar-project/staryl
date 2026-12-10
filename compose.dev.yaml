@@ -1,0 +1,44 @@
+# Local development only. Ports are bound to 127.0.0.1: the credentials below are public.
+services:
+  staryl:
+    container_name: staryl
+    build:
+      context: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - src/.env
+      - path: src/.env.development.local
+        required: false
+    environment:
+      DATABASE_URL: "postgresql://postgres:postgres@postgres:5432/staryl?schema=public"
+      # Ring runs from its own compose file, reached through the host.
+      INTERNAL_RING_URL: "http://host.docker.internal:3001/guilds"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:3000:3000"
+    restart: "no"
+
+  postgres:
+    container_name: staryl-postgres
+    image: "postgres:15-alpine"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: staryl
+    ports:
+      - "127.0.0.1:5432:5432"
+    restart: "no"
+    volumes:
+      - "staryl-postgres-data:/var/lib/postgresql/data"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d staryl"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+volumes:
+  staryl-postgres-data:
