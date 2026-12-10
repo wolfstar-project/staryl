@@ -1,9 +1,10 @@
-node_modules
+**/node_modules
 dist
 .git
 .gitignore
 *.md
-.env*
+# Local env files can hold real secrets, at the root and under src/; only the tracked defaults go in.
+**/.env*
 !src/.env
 .vscode
 .husky
