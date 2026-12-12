@@ -1,7 +1,7 @@
 overrides:
   ansi-regex: ^6.6.0
   minimist: ^1.2.8
-  "@wolfstar/http-framework": ^6.6.0
+  "@wolfstar/http-framework": ^7.0.2
 
 allowBuilds:
   "@prisma/client": true
