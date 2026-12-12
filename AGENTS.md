@@ -28,10 +28,13 @@ when the schema changes).
   nightly through the reusable workflow in `wolfstar-project/.github`; don't
   hand-edit non-`en-US` locale files. Needs `TOLGEE_API_KEY` for push/pull. The
   sync only pulls; `.github/workflows/tolgee-push.yml` sends `en-US` to Tolgee
-  (language `en` of the project, `--force-mode OVERRIDE`, no
+  (language `en-US` of the project, `--force-mode OVERRIDE`, no
   `--remove-other-keys`) on every push to `main` that touches
   `src/locales/en-US`, so a new or reworded key reaches translators without a
-  manual `pnpm tolgee:push`.
+  manual `pnpm tolgee:push`. The project's base language was `en` until
+  `pnpm tolgee:rename-languages` renamed it to `en-US` (needs a personal access
+  token from `tolgee login <token>`, or `TOLGEE_API_KEY`; a dry run unless
+  `--apply`).
 - Unit tests use **Vitest**; run with `pnpm test` (or `pnpm test:watch`). CI
   runs `pnpm lint`, `pnpm build`, and `pnpm test`.
 
