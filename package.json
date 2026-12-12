@@ -77,7 +77,7 @@
 		"@sapphire/ts-config": "^6.0.0",
 		"@tolgee/cli": "^2.21.0",
 		"@types/node": "^26.6.6",
-		"@wolfstar/cli": "^2.12.1",
+		"@wolfstar/cli": "^3.0.0",
 		"@wolfstar/http-framework-test-utils": "^4.0.4",
 		"@wolfstar/i18next-type-generator": "3.1.6",
 		"cz-conventional-changelog": "^4.0.0",
