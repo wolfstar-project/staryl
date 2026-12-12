@@ -53,7 +53,7 @@
 		"@wolfstar/env-utilities": "^2.3.1",
 		"@wolfstar/experiments": "^0.1.1",
 		"@wolfstar/http-framework": "^6.6.0",
-		"@wolfstar/plugin-api": "^3.0.1",
+		"@wolfstar/plugin-api": "^4.0.1",
 		"@wolfstar/plugin-i18next": "3.0.1",
 		"@wolfstar/plugin-logger": "^0.6.1",
 		"@wolfstar/plugin-subcommands-advanced": "^3.0.2",
