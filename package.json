@@ -78,7 +78,7 @@
 		"@tolgee/cli": "^2.21.0",
 		"@types/node": "^26.6.6",
 		"@wolfstar/cli": "^2.12.1",
-		"@wolfstar/http-framework-test-utils": "^4.0.4",
+		"@wolfstar/http-framework-test-utils": "^5.0.1",
 		"@wolfstar/i18next-type-generator": "3.1.6",
 		"cz-conventional-changelog": "^4.0.0",
 		"eslint": "^10.15.0",
