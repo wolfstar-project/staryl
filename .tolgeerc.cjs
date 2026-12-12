@@ -4,9 +4,9 @@
  * Local layout: src/locales/{discordLocale}/{namespace}.json
  * Tolgee tags differ from some Discord directories (es-ES → es, zh-CN → zh-Hans, …).
  *
- * No `projectId` here: a Project API Key already identifies the project. Set
- * TOLGEE_API_KEY (Project API Key or PAT) in the environment, never commit it. With a
- * PAT, add `projectId` or pass `--project-id`.
+ * Staryl is project 33767 of the Wolfstar Project organization. `projectId` is set so a
+ * Project API Key and a PAT both work: without it a PAT stops every pull and push with
+ * "No Project ID have been specified". Set TOLGEE_API_KEY in the environment, never commit it.
  *
  * Push uses an explicit files list so local folder names ≠ Tolgee tags. Pull stages
  * into `.tolgee-pull/`; `pnpm tolgee:pull` remaps via scripts/tolgee-pull-remap.ts
@@ -114,6 +114,7 @@ const pushFiles = Object.entries(LOCALE_MAP).flatMap(([localDir, language]) =>
 module.exports = {
 	$schema:
 		"https://raw.githubusercontent.com/tolgee/tolgee-cli/main/schema.json",
+	projectId: 33767,
 	format: "JSON_I18NEXT",
 	push: {
 		forceMode: "KEEP",
