@@ -26,7 +26,12 @@ when the schema changes).
   untranslated values, rejects placeholder mismatches, lowercases command names,
   keeps the committed key order). `.github/workflows/tolgee-sync.yml` runs it
   nightly through the reusable workflow in `wolfstar-project/.github`; don't
-  hand-edit non-`en-US` locale files. Needs `TOLGEE_API_KEY` for push/pull.
+  hand-edit non-`en-US` locale files. Needs `TOLGEE_API_KEY` for push/pull. The
+  sync only pulls; `.github/workflows/tolgee-push.yml` sends `en-US` to Tolgee
+  (language `en` of the project, `--force-mode OVERRIDE`, no
+  `--remove-other-keys`) on every push to `main` that touches
+  `src/locales/en-US`, so a new or reworded key reaches translators without a
+  manual `pnpm tolgee:push`.
 - Unit tests use **Vitest**; run with `pnpm test` (or `pnpm test:watch`). CI
   runs `pnpm lint`, `pnpm build`, and `pnpm test`.
 

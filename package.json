@@ -32,7 +32,7 @@
 		"test": "vitest run",
 		"test:watch": "vitest",
 		"tolgee:pull": "tolgee pull && node scripts/tolgee-pull-remap.ts",
-		"tolgee:push": "tolgee push --languages en-US",
+		"tolgee:push": "tolgee push --languages en",
 		"tolgee:remap": "node scripts/tolgee-pull-remap.ts",
 		"prepare": "node .husky/install.mjs || true",
 		"update:interactive": "taze",
