@@ -26,7 +26,7 @@ Check the restored database before removing the old volume:
 
 ```bash
 docker compose -f compose.dev.yaml exec -T postgres \
-  psql -U postgres -d staryl -c '\\dt'
+  psql -U postgres -d staryl -c '\dt'
 ```
 
 `docker compose down` keeps named volumes. Do not use `docker compose down -v`
