@@ -15,9 +15,11 @@ permissions: {}
 jobs:
   sync-translations:
     permissions:
-      contents: read # checkout repository; the sync branch is pushed with WOLFSTAR_TOKEN
-    uses: wolfstar-project/.github/.github/workflows/reusable-tolgee-sync.yml@0a65e26dd292ea41e046e8d75ae681918a0ec046
+      contents: read # checkout only; the App token pushes the sync branch
+    uses: wolfstar-project/.github/.github/workflows/reusable-tolgee-sync.yml@b8b53a25425e3551c1f0678210229fc937d643e5
     with:
+      app-client-id: ${{ vars.APP_CLIENT_ID }}
+      branch: i18n-app
       operating-system: ubuntu-26.04-arm
       # root only, no scripts
       install-command:
@@ -30,4 +32,4 @@ jobs:
       paths: src/locales
     secrets:
       TOLGEE_API_KEY: ${{ secrets.TOLGEE_API_KEY }}
-      WOLFSTAR_TOKEN: ${{ secrets.WOLFSTAR_TOKEN }}
+      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
