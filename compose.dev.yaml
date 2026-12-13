@@ -23,7 +23,7 @@ services:
 
   postgres:
     container_name: staryl-postgres
-    image: "postgres:15-alpine"
+    image: "postgres:18-alpine"
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -32,7 +32,9 @@ services:
       - "127.0.0.1:5432:5432"
     restart: "no"
     volumes:
-      - "staryl-postgres-data:/var/lib/postgresql/data"
+      # PostgreSQL 18 must initialize its own data directory. The PostgreSQL 15
+      # volume remains intact for an explicit dump and restore migration.
+      - "staryl-postgres-18-data:/var/lib/postgresql"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d staryl"]
       interval: 5s
@@ -41,4 +43,4 @@ services:
       start_period: 30s
 
 volumes:
-  staryl-postgres-data:
+  staryl-postgres-18-data:
