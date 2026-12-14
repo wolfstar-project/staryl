@@ -72,8 +72,8 @@ The compose file runs **PostgreSQL 18** (`postgres:18-alpine`, volume
 not the PostgreSQL 15 volume). Upgrading an existing checkout from before the
 PostgreSQL 18 switch needs an explicit dump/restore migration; see
 [`docs/postgresql-18-compose.md`](docs/postgresql-18-compose.md). The compose
-file creates database **`staryl`** (not `starly` from the template
-`src/.env`). Override in `src/.env.local` (gitignored):
+file creates database **`staryl`** (not `starly` from the template `src/.env`).
+Override in `src/.env.local` (gitignored):
 
 ```bash
 DATABASE_URL="postgresql://postgres:postgres@localhost:5432/staryl?schema=public"
