@@ -14,7 +14,7 @@
  *
  * en-US is push-only: it is the local source of truth for every string, so the remap
  * step never writes src/locales/en-US, no matter what the export contains.
- * Default script pushes base English only (`pnpm tolgee:push` → `--languages en`);
+ * Default script pushes base English only (`pnpm tolgee:push` → `--languages en-US`);
  * `.github/workflows/tolgee-push.yml` runs it on every merge that touches src/locales/en-US.
  */
 const { existsSync, readdirSync } = require("node:fs");
@@ -22,10 +22,11 @@ const { join } = require("node:path");
 
 /**
  * Local directory under src/locales/ → Tolgee language tag. The base language of the
- * Staryl project is `en`, so `en-US` maps to it, as it does in the Shared HTTP Pieces project.
+ * Staryl project is `en-US`, like the directory and like Wolfstar. `pnpm tolgee:rename-languages`
+ * renamed it from `en` on the platform.
  */
 const LOCALE_MAP = {
-	"en-US": "en",
+	"en-US": "en-US",
 	"en-GB": "en-GB",
 	"es-ES": "es",
 	"es-419": "es-419",

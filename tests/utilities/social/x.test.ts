@@ -171,15 +171,12 @@ it("shares the request budget between command previews and scheduled reads", asy
 	const provider = createXProvider({ fetch: request, env });
 	for (let i = 0; i < 15; i++) {
 		// oxlint-disable-next-line no-await-in-loop -- exercise consecutive requests against one shared budget
-		expect(
-			(
-				await provider.fetchLatest(
-					"123",
-					null,
-					i % 2 ? { checkRequested: false } : undefined,
-				)
-			).isOk(),
-		).toBe(true);
+		const result = await provider.fetchLatest(
+			"123",
+			null,
+			i % 2 ? { checkRequested: false } : undefined,
+		);
+		expect(result.isOk()).toBe(true);
 	}
 	expect((await provider.fetchLatest("123", null)).unwrapErr()).toMatchObject({
 		_tag: "RateLimited",

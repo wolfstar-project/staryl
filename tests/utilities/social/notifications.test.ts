@@ -206,11 +206,11 @@ describe("buildSocialComponents", () => {
 	});
 
 	it("puts the text beside a thumbnail when there is one", () => {
-		const [container] = buildSocialComponents({
+		const [layout] = buildSocialComponents({
 			...Card,
 			thumbnailUrl: "https://example.com/avatar.png",
 		});
-		expect(container).toMatchObject({
+		expect(layout).toMatchObject({
 			components: [
 				{
 					type: ComponentType.Section,
@@ -222,11 +222,11 @@ describe("buildSocialComponents", () => {
 	});
 
 	it("adds a gallery for the item's picture", () => {
-		const [container] = buildSocialComponents({
+		const [layout] = buildSocialComponents({
 			...Card,
 			imageUrl: "https://example.com/image.png",
 		});
-		expect(container).toMatchObject({
+		expect(layout).toMatchObject({
 			components: expect.arrayContaining([
 				expect.objectContaining({ type: ComponentType.MediaGallery }),
 			]),
