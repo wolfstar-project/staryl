@@ -163,9 +163,9 @@ export function buildSocialComponents(
 		new TextDisplayBuilder().setContent(line),
 	);
 
-	const container = new ContainerBuilder().setAccentColor(card.accentColor);
+	const layout = new ContainerBuilder().setAccentColor(card.accentColor);
 	if (card.thumbnailUrl) {
-		container.addSectionComponents(
+		layout.addSectionComponents(
 			new SectionBuilder()
 				.addTextDisplayComponents(...details)
 				.setThumbnailAccessory(
@@ -173,12 +173,12 @@ export function buildSocialComponents(
 				),
 		);
 	} else {
-		container.addTextDisplayComponents(...details);
+		layout.addTextDisplayComponents(...details);
 	}
 
 	if (card.imageUrl) {
 		const imageUrl = card.imageUrl;
-		container.addMediaGalleryComponents(
+		layout.addMediaGalleryComponents(
 			new MediaGalleryBuilder().addItems((item) => item.setURL(imageUrl)),
 		);
 	}
@@ -186,7 +186,7 @@ export function buildSocialComponents(
 	const published = card.publishedAt
 		? ` • ${time(card.publishedAt, TimestampStyles.ShortDateTime)}`
 		: "";
-	container.addTextDisplayComponents(
+	layout.addTextDisplayComponents(
 		new TextDisplayBuilder().setContent(`-# ${card.footer}${published}`),
 	);
 
@@ -197,5 +197,5 @@ export function buildSocialComponents(
 			.setURL(card.url),
 	);
 
-	return [container.toJSON(), link.toJSON()];
+	return [layout.toJSON(), link.toJSON()];
 }
