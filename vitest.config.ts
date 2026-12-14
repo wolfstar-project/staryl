@@ -12,5 +12,7 @@ export default defineConfig({
 		environment: "node",
 		setupFiles: ["./tests/setup.ts"],
 		include: ["tests/**/*.test.ts"],
+		// Logs from tests that pass are expected noise; a failing test still prints its own.
+		silent: "passed-only",
 	},
 });

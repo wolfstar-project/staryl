@@ -201,10 +201,10 @@ describe("sendOnlineNotification", () => {
 			"https://cdn.twitch.tv/box-128x128.png",
 		);
 
-		const gallery = container().components!.find(
+		const mediaGallery = container().components!.find(
 			(component) => component.type === ComponentType.MediaGallery,
 		);
-		expect(gallery?.items?.[0]?.media.url).toMatch(
+		expect(mediaGallery?.items?.[0]?.media.url).toMatch(
 			/^https:\/\/static-cdn\.jtvnw\.net\/previews-ttv\/live_user_coolstreamer-0x0\.jpg\?t=\d+$/,
 		);
 

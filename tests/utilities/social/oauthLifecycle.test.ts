@@ -128,7 +128,7 @@ it.each(["configuration", "channel", "permission"])(
 	},
 );
 it("stores only a hash of a new OAuth state and includes the selected channel", async () => {
-	const authorize = vi.fn((state) => `https://example.com/?state=${state}`);
+	const authorize = vi.fn((issued) => `https://example.com/?state=${issued}`);
 	const result = await beginSocialConnection(
 		{ ...client, authorize },
 		1n,
