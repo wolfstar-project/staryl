@@ -1,5 +1,5 @@
 import type { GuildSubscriptionWithTwitch } from "#twitch/subscriptions";
-import { TwitchSubscriptionType } from "#generated/prisma";
+import { TwitchSubscriptionType } from "#lib/database";
 import {
 	buildAddModal,
 	buildClosedSettingsMenu,

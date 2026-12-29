@@ -1,20 +1,19 @@
 import type { EditSubscriptionBody } from "#utils/guildApi/body";
 import type { ApiResponse } from "@wolfstar/plugin-api";
+import { getDatabaseErrorCode } from "#lib/database";
 import { assertNotificationChannel } from "#utils/guildApi/channel";
 
 /** Why a row could not be written. Any other failure is the database's. */
 export type EditWriteError = "duplicate" | "subscription-not-found";
 
 /**
- * Reads the two failures an edit expects from Prisma: the channel already has the same
- * subscription (P2002), or the row went away since it was read (P2025).
+ * Reads the two failures an edit expects from the database: the channel already has the same
+ * subscription, or the row went away since it was read.
  */
 export function toEditWriteError(error: unknown): EditWriteError | null {
-	// Prisma's errors are class instances, so a check for a plain object would miss them.
-	if (typeof error !== "object" || error === null) return null;
-	const { code } = error as { code?: unknown };
-	if (code === "P2002") return "duplicate";
-	if (code === "P2025") return "subscription-not-found";
+	const code = getDatabaseErrorCode(error);
+	if (code === "unique-violation") return "duplicate";
+	if (code === "record-not-found") return "subscription-not-found";
 	return null;
 }
 

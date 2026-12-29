@@ -1,15 +1,12 @@
-import type { PrismaClient } from "#generated/prisma";
 import type {
+	Database,
 	GuildSocialSubscription,
-	Prisma,
+	InputJsonValue,
 	SocialDeliveryError,
 	SocialSource,
-} from "#lib/setup/prisma";
+} from "#lib/database";
 import type { CheckPlan } from "#social/schedule";
-import {
-	Prisma as PrismaNamespace,
-	SocialProviderName,
-} from "#generated/prisma";
+import { SocialProviderName } from "#lib/database";
 
 /** A subscription as the poller reads it, with the switch of its guild. */
 export type PolledSubscription = GuildSocialSubscription & {
@@ -34,7 +31,7 @@ export interface SubscriptionUpdate {
 export interface CheckRecord extends CheckPlan {
 	lastCheckedAt: Date;
 	/** Left out to keep the stored state; `null` clears it. */
-	state?: Prisma.InputJsonValue | null;
+	state?: InputJsonValue | null;
 }
 
 /** The persistence the poller needs, kept narrow so a test can back it with plain arrays. */
@@ -70,26 +67,10 @@ export interface SocialStore {
 	): Promise<void>;
 }
 
-export function createSocialStore(prisma: PrismaClient): SocialStore {
+export function createSocialStore(prisma: Database): SocialStore {
 	return {
 		findDueSources(provider, now, limit) {
-			return prisma.socialSource.findMany({
-				where: {
-					provider,
-					subscriptions: { some: {} },
-					AND: [
-						{ OR: [{ nextCheckAt: { lte: now } }, { checkRequested: true }] },
-						{ OR: [{ claimedUntil: null }, { claimedUntil: { lte: now } }] },
-					],
-				},
-				include: {
-					subscriptions: {
-						include: { guild: { select: { notificationsEnabled: true } } },
-					},
-				},
-				orderBy: [{ checkRequested: "desc" }, { nextCheckAt: "asc" }],
-				take: limit,
-			});
+			return prisma.socialSource.findDue(provider, now, limit);
 		},
 		async claimSource(
 			{ id, claimedUntil, lastCheckedAt, provider, checkRequested },
@@ -102,7 +83,7 @@ export function createSocialStore(prisma: PrismaClient): SocialStore {
 					checkRequested: false,
 					// Persist a full-read marker before consuming a push, so failure or process death cannot lose it.
 					...(provider === SocialProviderName.YouTube && checkRequested
-						? { state: PrismaNamespace.DbNull }
+						? { state: null }
 						: {}),
 				},
 			});
@@ -121,7 +102,7 @@ export function createSocialStore(prisma: PrismaClient): SocialStore {
 				data: {
 					nextCheckAt: until,
 					checkRequested: false,
-					...(retryRead ? { state: PrismaNamespace.DbNull } : {}),
+					...(retryRead ? { state: null } : {}),
 				},
 			});
 		},
@@ -131,9 +112,7 @@ export function createSocialStore(prisma: PrismaClient): SocialStore {
 				data: {
 					...record,
 					claimedUntil: null,
-					...(state === undefined
-						? {}
-						: { state: state ?? PrismaNamespace.DbNull }),
+					...(state === undefined ? {} : { state }),
 				},
 			});
 		},

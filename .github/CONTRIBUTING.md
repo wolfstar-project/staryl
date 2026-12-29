@@ -88,7 +88,7 @@ stream notifications in their servers.
 4. Set up the database:
 
    ```bash
-   pnpm prisma:generate    # Generate Prisma client
+   pnpm prisma:generate    # Emit the Prisma contract
    ```
 
 5. Build and start:
@@ -113,7 +113,7 @@ pnpm lint                 # Run oxlint + oxfmt check
 pnpm lint:fix             # Auto-fix lint issues (oxlint --fix + oxfmt)
 
 # Database
-pnpm prisma:generate      # Regenerate Prisma client after schema changes
+pnpm prisma:generate      # Emit the contract after schema changes
 
 # Maintenance
 pnpm clean                # Remove build artifacts
@@ -161,7 +161,7 @@ src/
 └── locales/                    # Translation JSON files organized by locale
 
 prisma/
-└── schema.prisma               # Database schema
+└── contract.prisma             # Database schema
 ```
 
 ## Code style
@@ -245,14 +245,14 @@ export class ExampleMiddleware extends Middleware {
 
 ### Database changes
 
-After modifying `prisma/schema.prisma`, always regenerate the Prisma client:
+After modifying `prisma/contract.prisma`, always emit the contract again:
 
 ```bash
 pnpm prisma:generate
 ```
 
 Models use `@@map()` for snake_case table names and `@map()` for snake_case
-column names. Always commit schema changes alongside the regenerated client.
+column names.
 
 ## Submitting changes
 
@@ -261,7 +261,7 @@ column names. Always commit schema changes alongside the regenerated client.
 1. Ensure your code follows the style guidelines
 2. Run linting: `pnpm lint:fix`
 3. Validate the build: `pnpm build`
-4. Regenerate Prisma client if schema changed: `pnpm prisma:generate`
+4. Emit the contract if the schema changed: `pnpm prisma:generate`
 
 ### Pull request process
 

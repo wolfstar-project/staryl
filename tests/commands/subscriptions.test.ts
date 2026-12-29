@@ -3,7 +3,7 @@ import type {
 	APIChatInputApplicationCommandInteraction,
 	APIInteractionDataResolved,
 } from "discord-api-types/v10";
-import { TwitchSubscriptionType } from "#generated/prisma";
+import { TwitchSubscriptionType } from "#lib/database";
 import { err, ok } from "@sapphire/result";
 import {
 	applicationCommandRegistry,
@@ -86,7 +86,7 @@ const ChannelId = "800000000000000001";
 const SubscriptionId = 900n;
 
 const prismaMock = {
-	$queryRaw: vi.fn(async () => []),
+	lockGuild: vi.fn(async () => {}),
 	$transaction: vi.fn(async (run: (transaction: unknown) => unknown) =>
 		run(prismaMock),
 	),

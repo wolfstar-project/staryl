@@ -1,5 +1,5 @@
 import type { ApiRequest, ApiResponse } from "@wolfstar/plugin-api";
-import { TwitchSubscriptionType } from "#generated/prisma";
+import { TwitchSubscriptionType } from "#lib/database";
 import { parseSourceId } from "#social/subscriptions";
 import { fetchStreamerNames } from "#twitch/subscriptions";
 import { authorizeGuildRequest, parseSnowflake } from "#utils/guildApi/auth";

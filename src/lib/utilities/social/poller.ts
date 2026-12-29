@@ -11,7 +11,7 @@ import type {
 	SocialSourceWithSubscriptions,
 	SocialStore,
 } from "#social/store";
-import { SocialProviderName } from "#generated/prisma";
+import { SocialProviderName } from "#lib/database";
 import { evaluateItem, parseSocialFilters } from "#social/filters";
 import { isNsfwChannel, parseItemUrl } from "#social/notifications";
 import { MaximumBackoff, planNextCheck } from "#social/schedule";

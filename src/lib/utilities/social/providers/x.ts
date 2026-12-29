@@ -5,7 +5,7 @@ import type {
 } from "#social/provider";
 import { createHmac, randomBytes } from "node:crypto";
 import { SocialColors } from "#common/constants";
-import { SocialProviderName } from "#generated/prisma";
+import { SocialProviderName } from "#lib/database";
 import { sendRequest, toHttpFailure, SocialUserAgent } from "#social/http";
 import { createSocialCard, parseImageUrl } from "#social/notifications";
 import { RateLimitManager } from "@sapphire/ratelimits";

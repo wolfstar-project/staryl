@@ -2,7 +2,7 @@ import type { GuildSubscriptionWithTwitch } from "#twitch/subscriptions";
 import type { MessageActionRowComponentBuilder } from "@discordjs/builders";
 import type { ModalResponseData } from "@wolfstar/http-framework";
 import type { AnyNamespace, TFunction } from "@wolfstar/plugin-i18next";
-import { TwitchSubscriptionType } from "#generated/prisma";
+import { TwitchSubscriptionType } from "#lib/database";
 import { SocialProviders } from "#social/registry";
 import {
 	getSubscriptionStatus,

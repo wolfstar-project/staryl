@@ -1,9 +1,10 @@
 import type {
 	GuildSocialSubscription,
-	Prisma,
+	GuildSocialSubscriptionCreateData,
+	InputJsonValue,
 	SocialProviderName,
 	SocialSource,
-} from "#lib/setup/prisma";
+} from "#lib/database";
 import type { ShortsFilter, SocialFilters } from "#social/filters";
 import type {
 	FetchOutcome,
@@ -290,7 +291,7 @@ export async function addSocialSubscription(options: {
 			},
 		},
 		select: null,
-	} satisfies Prisma.GuildSocialSubscriptionCreateArgs;
+	} satisfies { data: GuildSocialSubscriptionCreateData; select: null };
 
 	const createdResult = await Result.fromAsync(async () => {
 		if (providerName !== "X") {
@@ -299,7 +300,7 @@ export async function addSocialSubscription(options: {
 		}
 		// Serialize paid-account additions for a guild across all bot processes.
 		return container.prisma.$transaction(async (transaction) => {
-			await transaction.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(${guildId})`;
+			await transaction.lockGuild(guildId);
 			const subscriptions = await transaction.guildSocialSubscription.findMany({
 				where: { guildId },
 				include: { source: true },
@@ -481,7 +482,7 @@ async function deleteOrphanedSources(sourceIds: readonly bigint[]) {
 }
 
 function toStoredFilters(filters: SocialFilters) {
-	return cast<Prisma.InputJsonValue>(filters);
+	return cast<InputJsonValue>(filters);
 }
 
 function logFailure(action: string, error: ProviderFailure | unknown) {

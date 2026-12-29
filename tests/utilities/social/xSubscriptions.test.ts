@@ -29,7 +29,7 @@ it.each([
 		);
 		const create = vi.fn().mockResolvedValue({});
 		const tx = {
-			$queryRaw: vi.fn(),
+			lockGuild: vi.fn(),
 			guildSocialSubscription: {
 				findMany: vi
 					.fn()

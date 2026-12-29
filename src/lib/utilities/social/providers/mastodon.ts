@@ -13,7 +13,7 @@ import type {
 } from "#social/publicFetch";
 import type { Result } from "@sapphire/result";
 import { SocialColors } from "#common/constants";
-import { SocialProviderName } from "#generated/prisma";
+import { SocialProviderName } from "#lib/database";
 import { htmlToText } from "#social/feed";
 import { SocialUserAgent, toHttpFailure } from "#social/http";
 import {

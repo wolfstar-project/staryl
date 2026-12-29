@@ -1,7 +1,7 @@
-import type { SocialProviderName } from "#lib/setup/prisma";
+import type { SocialProviderName } from "#lib/database";
 import type { Result } from "@sapphire/result";
-import { TwitchSubscriptionType } from "#generated/prisma";
-import { SocialProviderName as ProviderNames } from "#generated/prisma";
+import { TwitchSubscriptionType } from "#lib/database";
+import { SocialProviderName as ProviderNames } from "#lib/database";
 import { MaximumMessageLength } from "#twitch/subscriptions";
 import { parseSnowflake } from "#utils/guildApi/auth";
 import { MaximumTargetInputLength } from "#utils/guildApi/state";

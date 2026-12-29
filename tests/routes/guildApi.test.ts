@@ -55,7 +55,7 @@ const FeedUrl = "https://example.com/feed.xml";
 const BotRoleId = "900000000000000001";
 
 const prismaMock = {
-	$queryRaw: vi.fn(),
+	lockGuild: vi.fn(),
 	$transaction: vi.fn(),
 	guild: { findUnique: vi.fn(), upsert: vi.fn() },
 	guildSubscription: {
@@ -185,7 +185,7 @@ beforeEach(() => {
 	vi.mocked(fetchUsers).mockResolvedValue({
 		data: [{ id: "123", display_name: "CoolStreamer" }],
 	} as never);
-	prismaMock.$queryRaw.mockResolvedValue([]);
+	prismaMock.lockGuild.mockResolvedValue(undefined);
 	prismaMock.$transaction.mockImplementation(
 		(run: (transaction: typeof prismaMock) => unknown) => run(prismaMock),
 	);
@@ -741,7 +741,7 @@ describe("POST /guilds/:guild/twitch", () => {
 
 		expect(answer).toEqual({ status: 422, body: { error: "limit-reached" } });
 		expect(prismaMock.guildSubscription.create).not.toHaveBeenCalled();
-		expect(prismaMock.$queryRaw).toHaveBeenCalled();
+		expect(prismaMock.lockGuild).toHaveBeenCalled();
 	});
 
 	it("removes the EventSub subscription it made when a parallel add took the last place", async () => {
@@ -965,8 +965,9 @@ function allowSecondChannel() {
 	]);
 }
 
-/** What Prisma throws for a unique key that is taken, or a row that is gone. */
-const prismaError = (code: string) => Object.assign(new Error(code), { code });
+/** What the database throws for a unique key that is taken, or a row that is gone. */
+const databaseError = (code: string) =>
+	Object.assign(new Error(code), { code });
 
 describe("PATCH /guilds/:guild/subscriptions/:channel/:source", () => {
 	const params = { channel: ChannelId, source: "5" };
@@ -1074,7 +1075,7 @@ describe("PATCH /guilds/:guild/subscriptions/:channel/:source", () => {
 			makeSubscription(),
 		);
 		prismaMock.guildSocialSubscription.update.mockRejectedValue(
-			prismaError("P2002"),
+			databaseError("unique-violation"),
 		);
 
 		const answer = await call(EditRoute, {
@@ -1090,7 +1091,7 @@ describe("PATCH /guilds/:guild/subscriptions/:channel/:source", () => {
 			makeSubscription(),
 		);
 		prismaMock.guildSocialSubscription.update.mockRejectedValue(
-			prismaError("P2025"),
+			databaseError("record-not-found"),
 		);
 
 		const answer = await call(EditRoute, { params, body: { message: "Hi" } });
@@ -1192,7 +1193,9 @@ describe("PATCH /guilds/:guild/twitch/:channel/:subscription", () => {
 	it("answers a conflict when the new channel already has the notification", async () => {
 		allowSecondChannel();
 		prismaMock.guildSubscription.findUnique.mockResolvedValue(liveRow());
-		prismaMock.guildSubscription.update.mockRejectedValue(prismaError("P2002"));
+		prismaMock.guildSubscription.update.mockRejectedValue(
+			databaseError("unique-violation"),
+		);
 
 		const answer = await call(TwitchEditRoute, {
 			params,

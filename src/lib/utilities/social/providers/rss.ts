@@ -1,4 +1,4 @@
-import type { Prisma } from "#lib/setup/prisma";
+import type { JsonValue } from "#lib/database";
 import type {
 	FetchOutcome,
 	ProviderFailure,
@@ -14,7 +14,7 @@ import type {
 } from "#social/publicFetch";
 import type { Result } from "@sapphire/result";
 import { SocialColors } from "#common/constants";
-import { SocialProviderName } from "#generated/prisma";
+import { SocialProviderName } from "#lib/database";
 import { findFeedLink, parseFeed } from "#social/feed";
 import { SocialUserAgent, toHttpFailure } from "#social/http";
 import {
@@ -172,7 +172,7 @@ function resolveUrl(url: string | null, feedUrl: string) {
 		: null;
 }
 
-function toConditionalHeaders(state: Prisma.JsonValue | null) {
+function toConditionalHeaders(state: JsonValue | null) {
 	const headers: Record<string, string> = {};
 	if (!isObject(state)) return headers;
 

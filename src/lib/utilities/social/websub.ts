@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { SocialProviderName } from "#generated/prisma";
+import { SocialProviderName } from "#lib/database";
 import { container } from "@wolfstar/http-framework";
 
 const TopicPrefix = "https://www.youtube.com/xml/feeds/videos.xml?channel_id=";

@@ -1,5 +1,5 @@
 import type { GuildSubscriptionWithTwitch } from "#twitch/subscriptions";
-import { TwitchSubscriptionType } from "#generated/prisma";
+import { TwitchSubscriptionType } from "#lib/database";
 import { SocialProviders } from "#social/registry";
 import {
 	buildSettingsCustomId,
@@ -84,7 +84,7 @@ const SubscriptionId = 900n;
 const BotRoleId = "900000000000000001";
 
 const prismaMock = {
-	$queryRaw: vi.fn(async () => []),
+	lockGuild: vi.fn(async () => {}),
 	$transaction: vi.fn(async (run: (transaction: unknown) => unknown) =>
 		run(prismaMock),
 	),

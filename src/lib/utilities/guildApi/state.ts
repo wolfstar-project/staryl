@@ -2,7 +2,7 @@ import type {
 	SocialDeliveryError,
 	SocialProviderName,
 	TwitchSubscriptionType,
-} from "#lib/setup/prisma";
+} from "#lib/database";
 import type { SocialFilterName } from "#social/filters";
 import type { SourceHealth } from "#social/schedule";
 import type { GuildSocialSubscriptionWithSource } from "#social/subscriptions";
@@ -191,7 +191,7 @@ export function setGuildNotificationsEnabled(
 	enabled: boolean,
 ) {
 	return container.prisma.$transaction(async (transaction) => {
-		await transaction.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(${guildId})`;
+		await transaction.lockGuild(guildId);
 		const guild = await transaction.guild.findUnique({
 			where: { id: guildId },
 			select: { notificationsEnabled: true },

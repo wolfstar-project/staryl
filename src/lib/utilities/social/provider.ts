@@ -1,4 +1,8 @@
-import type { Prisma, SocialProviderName } from "#lib/setup/prisma";
+import type {
+	InputJsonValue,
+	JsonValue,
+	SocialProviderName,
+} from "#lib/database";
 import type { SocialFilterName } from "#social/filters";
 import type { Result } from "@sapphire/result";
 import type { AnyNamespace, TFunction } from "@wolfstar/plugin-i18next";
@@ -72,7 +76,7 @@ export type FetchOutcome =
 			/** Reading succeeded, but independent maintenance needs backoff and health reporting. */
 			failure?: ProviderFailure;
 			/** Handed back on the next {@link SocialProvider.fetchLatest} call for this source. */
-			state: Prisma.InputJsonValue | null;
+			state: InputJsonValue | null;
 	  };
 
 export interface AuthRequirements {
@@ -134,7 +138,7 @@ export interface SocialProvider {
 	validateTarget(input: string): Promise<Result<ResolvedTarget, TargetError>>;
 	fetchLatest(
 		target: string,
-		state: Prisma.JsonValue | null,
+		state: JsonValue | null,
 		context?: { checkRequested: boolean },
 	): Promise<Result<FetchOutcome, ProviderFailure>>;
 	/** Runs only after the source and its first subscription have been saved. */

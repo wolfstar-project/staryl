@@ -7,7 +7,7 @@ import type {
 } from "#social/provider";
 import type { Result } from "@sapphire/result";
 import type { TwitchHelixResponse } from "@wolfstar/twitch-helpers";
-import { SocialProviderName } from "#generated/prisma";
+import { SocialProviderName } from "#lib/database";
 import { toHttpFailure } from "#social/http";
 import {
 	createSocialCard,

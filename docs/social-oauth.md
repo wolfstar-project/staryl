@@ -21,7 +21,7 @@ Set a stable `SOCIAL_TOKEN_KEY` to 32 random bytes encoded as 64 hexadecimal
 characters. Tokens are AES-256-GCM encrypted in `SocialConnection`; protect and
 back up that key. Losing it requires reconnection. Credentials are never stored
 in poller JSON or replies. Schema changes require `pnpm prisma:generate` and
-`pnpm exec prisma db push`.
+`pnpm exec prisma db update`.
 
 Instagram long-lived tokens are refreshed seven days before their returned
 expiry (normally 60 days). Revocation, expiry and API failure go through the

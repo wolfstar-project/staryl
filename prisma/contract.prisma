@@ -1,0 +1,179 @@
+// use prisma-8
+// The data contract of the bot. `pnpm prisma:generate` writes what the app reads from it;
+// `prisma db update` applies it to a database.
+
+capabilities {
+  conn.interactiveTransactions
+  db.checkConstraint
+  db.defaultInInsert
+  db.distinctOn
+  db.forKeyShare
+  db.forNoKeyUpdate
+  db.forShare
+  db.forUpdate
+  db.fullJoin
+  db.indexNullsOrder
+  db.insertOnConflictSkip
+  db.insertOnConflictTarget
+  db.insertOnConflictWithoutTarget
+  db.jsonAgg
+  db.jsonAggWithoutTruncation
+  db.lateral
+  db.lockNowait
+  db.lockOf
+  db.lockSkipLocked
+  db.outerReferencesInDerivedTables
+  db.returning
+  db.rightJoin
+  db.scalarList
+}
+
+namespace public {
+  model Guild {
+    id                   BigInt                    @id
+    // Off stops every notification of the guild. Its subscriptions stay, and so does what they have seen.
+    notificationsEnabled Boolean                   @default(true) @map("notifications_enabled")
+    socialSubscriptions  GuildSocialSubscription[]
+    subscriptions        GuildSubscription[]
+
+    @@map("guild")
+  }
+
+  // One followed account, feed or channel. Shared by every guild that follows it, so it is checked
+  // once however many guilds subscribe.
+  model SocialSource {
+    id                BigInt                                @id @default(autoincrement())
+    provider          pg.enum(SocialProviderName)
+    target            String(storage: varchar, length: 512)
+    displayName       String(storage: varchar, length: 200) @map("display_name")
+    // Owned by the provider, for example the ETag of the last response.
+    state             Json(storage: jsonb)?
+    lastFailure       pg.enum(SocialFailure)?               @map("last_failure")
+    failureCount      Int                                   @default(0) @map("failure_count")
+    websubRequestedAt TimestamptzJsDate?                    @map("websub_requested_at")
+    websubExpiresAt   TimestamptzJsDate?                    @map("websub_expires_at")
+    lastCheckedAt     TimestamptzJsDate?                    @map("last_checked_at")
+    nextCheckAt       TimestamptzJsDate                     @default(now()) @onCreate(now()) @map("next_check_at")
+    // Set while a process is checking the source. Its value is what proves a process still owns it.
+    claimedUntil      TimestamptzJsDate?                    @map("claimed_until")
+    // Asks for a check ahead of schedule. Apart from `nextCheckAt` because a running check rewrites
+    // that when it ends, which would lose a request made while it ran.
+    checkRequested    Boolean                               @default(false) @map("check_requested")
+    subscriptions     GuildSocialSubscription[]
+
+    @@index([provider, target], map: "social_source_provider_target_key", unique: true)
+    @@index([provider, nextCheckAt], map: "social_source_provider_next_check_at_idx")
+    @@map("social_source")
+  }
+
+  model GuildSocialSubscription {
+    guildId        BigInt                                 @map("guild_id")
+    channelId      BigInt                                 @map("channel_id")
+    sourceId       BigInt                                 @map("source_id")
+    message        String(storage: varchar, length: 200)?
+    filters        Json(storage: jsonb)                   @default(json`{}`)
+    // Most recent successful delivery; the seen window separately records filtered and baseline items.
+    lastNotifiedId String(storage: varchar, length: 512)? @map("last_notified_id")
+    // Kept per subscription because a filter can hold an item back for one channel only.
+    seenItemIds    String?[]?                             @map("seen_item_ids")
+    deliveryError  pg.enum(SocialDeliveryError)?          @map("delivery_error")
+    createdAt      TimestamptzJsDate                      @default(now()) @onCreate(now()) @map("created_at")
+    guild          Guild                                  @relation(fields: [guildId], references: [id], onDelete: Cascade, onUpdate: Cascade, index: false)
+    // Restrict: a cleanup racing a new subscription must fail, not cascade over the row just added.
+    source         SocialSource                           @relation(fields: [sourceId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+    @@id([guildId, channelId, sourceId])
+    @@index([sourceId], map: "guild_social_subscription_source_id_idx")
+    @@map("guild_social_subscription")
+  }
+
+  model TwitchSubscription {
+    id                BigInt                                @id @default(autoincrement())
+    streamerId        String(storage: varchar, length: 10)  @map("streamer_id")
+    subscriptionId    String(storage: varchar, length: 36)  @map("subscription_id")
+    subscriptionType  pg.enum(TwitchSubscriptionType)
+    // Why Twitch ended the EventSub subscription, when it could not be renewed.
+    revokedReason     String(storage: varchar, length: 64)? @map("revoked_reason")
+    guildSubscription GuildSubscription[]
+
+    @@index([streamerId, subscriptionType], map: "twitch_subscriptions_streamer_id_subscriptionType_key", unique: true)
+    @@map("twitch_subscriptions")
+  }
+
+  model GuildSubscription {
+    guildId            BigInt                                 @map("guild_id")
+    channelId          BigInt                                 @map("channel_id")
+    message            String(storage: varchar, length: 200)?
+    subscriptionId     BigInt                                 @map("subscription_id")
+    guild              Guild                                  @relation(fields: [guildId], references: [id], onDelete: Cascade, onUpdate: Cascade, index: false)
+    twitchSubscription TwitchSubscription                     @relation(fields: [subscriptionId], references: [id], onDelete: NoAction, onUpdate: NoAction, index: false)
+
+    @@id([guildId, channelId, subscriptionId])
+    @@map("guild_subscription")
+  }
+
+  // OAuth credentials never enter source state, command replies or notification payloads.
+  model SocialConnection {
+    provider        pg.enum(SocialProviderName)
+    target          String(storage: varchar, length: 512)
+    guildId         BigInt                                @map("guild_id")
+    displayName     String(storage: varchar, length: 200) @map("display_name")
+    credentials     String
+    expiresAt       TimestamptzJsDate                     @map("expires_at")
+    refreshingUntil TimestamptzJsDate?                    @map("refreshing_until")
+
+    @@id([provider, target])
+    @@map("social_connection")
+  }
+
+  model SocialOAuthState {
+    id        String(storage: varchar, length: 64)   @id
+    provider  pg.enum(SocialProviderName)
+    guildId   BigInt                                 @map("guild_id")
+    channelId BigInt                                 @map("channel_id")
+    userId    String                                 @map("user_id")
+    filters   Json(storage: jsonb)                   @default(json`{}`)
+    message   String(storage: varchar, length: 200)?
+    expiresAt TimestamptzJsDate                      @map("expires_at")
+
+    @@index([expiresAt], map: "social_oauth_state_expires_at_idx")
+    @@map("social_oauth_state")
+  }
+
+  native_enum TwitchSubscriptionType {
+    streamOnline = "stream.online"
+    streamOffline = "stream.offline"
+    @@map("twitch_subscriptions_subscription_type_enum")
+  }
+
+  native_enum SocialProviderName {
+    TikTok = "TikTok"
+    Instagram = "Instagram"
+    X = "X"
+    Rss = "Rss"
+    Reddit = "Reddit"
+    Bluesky = "Bluesky"
+    Mastodon = "Mastodon"
+    YouTube = "YouTube"
+    TwitchVideos = "TwitchVideos"
+    TwitchClips = "TwitchClips"
+    @@map("social_provider_name_enum")
+  }
+
+  native_enum SocialFailure {
+    RateLimited = "RateLimited"
+    TargetUnavailable = "TargetUnavailable"
+    AuthFailed = "AuthFailed"
+    Unavailable = "Unavailable"
+    InvalidResponse = "InvalidResponse"
+    @@map("social_failure_enum")
+  }
+
+  native_enum SocialDeliveryError {
+    GuildUnavailable = "GuildUnavailable"
+    ChannelNotFound = "ChannelNotFound"
+    MissingPermissions = "MissingPermissions"
+    SendFailed = "SendFailed"
+    @@map("social_delivery_error_enum")
+  }
+}

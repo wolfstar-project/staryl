@@ -1,8 +1,8 @@
 import type {
 	GuildSubscription,
-	Prisma,
 	TwitchSubscription,
-} from "#lib/setup/prisma";
+	TwitchSubscriptionNestedInput,
+} from "#lib/database";
 import type { Command } from "@wolfstar/http-framework";
 import type {
 	TwitchEventSubResult,
@@ -10,7 +10,7 @@ import type {
 	TwitchHelixUsersSearchResult,
 } from "@wolfstar/twitch-helpers";
 import type { APIChannel } from "discord-api-types/v10";
-import { TwitchSubscriptionType } from "#generated/prisma";
+import { TwitchSubscriptionType } from "#lib/database";
 import {
 	sendOfflineNotification,
 	sendOnlineNotification,
@@ -168,11 +168,11 @@ export function createGuildSubscriptionWithinLimit(
 	guildId: bigint,
 	channelId: bigint,
 	message: string | null,
-	twitchSubscription: Prisma.TwitchSubscriptionCreateNestedOneWithoutGuildSubscriptionInput,
+	twitchSubscription: TwitchSubscriptionNestedInput,
 	limit: number,
 ) {
 	return container.prisma.$transaction(async (transaction) => {
-		await transaction.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(${guildId})`;
+		await transaction.lockGuild(guildId);
 		const count = await transaction.guildSubscription.count({
 			where: { guildId },
 		});

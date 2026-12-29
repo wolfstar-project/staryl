@@ -1,8 +1,8 @@
 import type {
 	SocialProviderName,
 	SocialConnection,
-	Prisma,
-} from "#lib/setup/prisma";
+	InputJsonValue,
+} from "#lib/database";
 import type { SocialFilters } from "#social/filters";
 import type { ProviderFailure, SocialItem } from "#social/provider";
 import type { Result } from "@sapphire/result";
@@ -117,7 +117,7 @@ export async function beginSocialConnection(
 			guildId,
 			channelId,
 			userId,
-			filters: cast<Prisma.InputJsonValue>(filters),
+			filters: cast<InputJsonValue>(filters),
 			message,
 			expiresAt: new Date(Date.now() + 600_000),
 		},

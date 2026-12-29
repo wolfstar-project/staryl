@@ -13,7 +13,7 @@ import type {
 } from "#social/store";
 import type { NotificationTarget } from "#utils/notificationDelivery";
 import type { Result } from "@sapphire/result";
-import { SocialProviderName, Prisma } from "#generated/prisma";
+import { SocialProviderName } from "#lib/database";
 import {
 	AuthFailurePause,
 	ClaimLease,
@@ -924,7 +924,7 @@ describe("durable push read intent", () => {
 			});
 			const prisma = {
 				socialSource: {
-					findMany: vi.fn(async () =>
+					findDue: vi.fn(async () =>
 						row.checkRequested || row.nextCheckAt.getTime() <= clock
 							? [structuredClone(row)]
 							: [],
@@ -935,13 +935,7 @@ describe("durable push read intent", () => {
 							row.claimedUntil?.getTime() !== where.claimedUntil?.getTime()
 						)
 							return { count: 0 };
-						const stored = {
-							...data,
-							...("state" in data
-								? { state: data.state === Prisma.DbNull ? null : data.state }
-								: {}),
-						};
-						Object.assign(row, stored);
+						Object.assign(row, data);
 						return { count: 1 };
 					}),
 				},

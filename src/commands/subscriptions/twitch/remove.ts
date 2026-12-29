@@ -1,5 +1,5 @@
 import type { TwitchEventOptions } from "#utils/twitchCommandOptions";
-import { TwitchSubscriptionType } from "#generated/prisma";
+import { TwitchSubscriptionType } from "#lib/database";
 import {
 	createChannelOption,
 	createStreamerOption,

@@ -88,11 +88,12 @@ COPY --from=deps /usr/src/app ./
 COPY --chown=node:node --from=builder /usr/src/app/dist dist
 COPY --chown=node:node --from=builder /usr/src/app/src/.env src/.env
 
-# The schema and the Prisma CLI ship with the image so the platform can apply the schema
-# before each deployment: `node_modules/.bin/prisma db push`. Copied after the install,
-# which does not read them, so a schema change keeps the install layer cached.
+# The data contract and the Prisma CLI ship with the image so the platform can apply the schema
+# before each deployment: `node_modules/.bin/prisma db update --no-advance-ref`. Copied after the
+# install, which does not read them, so a schema change keeps the install layer cached.
 COPY --chown=node:node prisma/ prisma/
 COPY --chown=node:node prisma.config.ts prisma.config.ts
+COPY --chown=node:node --from=builder /usr/src/app/src/generated src/generated
 
 USER node
 

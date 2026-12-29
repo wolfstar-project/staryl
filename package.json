@@ -8,7 +8,6 @@
 	"type": "module",
 	"main": "dist/main.mjs",
 	"imports": {
-		"#generated/prisma": "./dist/generated/prisma/client.mjs",
 		"#types": "./dist/lib/types/index.mjs",
 		"#types/*": "./dist/lib/types/*.mjs",
 		"#lib/*": "./dist/lib/*.mjs",
@@ -24,7 +23,7 @@
 		"dev": "stars dev",
 		"watch": "stars dev",
 		"watch:start": "stars dev",
-		"prisma:generate": "pnpm prisma generate",
+		"prisma:generate": "prisma contract emit",
 		"clean": "node scripts/build/clean.mjs",
 		"start": "node --enable-source-maps dist/main.mjs",
 		"lint": "oxlint && oxfmt --check",
@@ -43,8 +42,11 @@
 	"dependencies": {
 		"@discordjs/builders": "^1.16.0",
 		"@discordjs/core": "^2.8.0",
-		"@prisma/adapter-pg": "^7.10.1",
-		"@prisma/client": "^7.10.1",
+		"@prisma/orm-family-sql": "^8.0.1",
+		"@prisma/orm-framework": "^8.0.1",
+		"@prisma/orm-postgres": "^8.0.1",
+		"@prisma/orm-target-postgres": "^8.0.1",
+		"@prisma/orm-toolchain": "^8.0.1",
 		"@sapphire/bitfield": "^2.0.0",
 		"@sapphire/ratelimits": "^3.0.0",
 		"@sapphire/result": "^3.1.0",
@@ -67,7 +69,9 @@
 		"gradient-string": "^3.0.0",
 		"husky": "^9.1.7",
 		"nano-staged": "^1.0.2",
+		"pg": "^8.23.1",
 		"prisma": "^8.0.1",
+		"temporal-polyfill": "^1.0.9",
 		"tslib": "^2.9.1"
 	},
 	"devDependencies": {
@@ -78,6 +82,7 @@
 		"@sapphire/ts-config": "^6.0.0",
 		"@tolgee/cli": "^2.21.1",
 		"@types/node": "^26.6.12",
+		"@types/pg": "^8.23.1",
 		"@wolfstar/cli": "^3.0.5",
 		"@wolfstar/http-framework-test-utils": "^5.0.3",
 		"@wolfstar/i18next-type-generator": "3.1.10",

@@ -1,6 +1,6 @@
-import type { SocialProviderName } from "#lib/setup/prisma";
+import type { SocialProviderName } from "#lib/database";
 import type { ApiRequest, ApiResponse } from "@wolfstar/plugin-api";
-import { SocialProviderName as ProviderNames } from "#generated/prisma";
+import { SocialProviderName as ProviderNames } from "#lib/database";
 import { getSocialProvider } from "#social/registry";
 import { authorizeGuildRequest } from "#utils/guildApi/auth";
 import {

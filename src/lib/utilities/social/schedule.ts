@@ -1,4 +1,4 @@
-import type { SocialFailure } from "#lib/setup/prisma";
+import type { SocialFailure } from "#lib/database";
 import type { ProviderFailure } from "#social/provider";
 import { Time } from "@sapphire/time-utilities";
 
