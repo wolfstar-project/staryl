@@ -1,7 +1,7 @@
 overrides:
   ansi-regex: ^6.6.0
   minimist: ^1.2.8
-  "@wolfstar/http-framework": ^7.0.3
+  "@wolfstar/http-framework": ^7.3.1
 
 allowBuilds:
   "@prisma/client": true
@@ -13,9 +13,6 @@ dedupePeers: true
 shellEmulator: true
 
 minimumReleaseAge: 2880
-
-minimumReleaseAgeExclude:
-  - "@wolfstar/i18next-type-generator@3.1.6"
 
 minimumReleaseAgeExcludePrune: true
 
