@@ -1,15 +1,17 @@
-import type { PrismaClient } from "#generated/prisma";
 import type {
+	Database,
 	GuildSocialSubscription,
-	Prisma,
+	InputJsonValue,
 	SocialDeliveryError,
 	SocialSource,
-} from "#lib/setup/prisma";
+} from "#lib/database";
 import type { CheckPlan } from "#social/schedule";
 import {
-	Prisma as PrismaNamespace,
 	SocialProviderName,
-} from "#generated/prisma";
+	fetchDueSources,
+	updateSocialDelivery,
+	updateSocialSources,
+} from "#lib/database";
 
 /** A subscription as the poller reads it, with the switch of its guild. */
 export type PolledSubscription = GuildSocialSubscription & {
@@ -34,7 +36,7 @@ export interface SubscriptionUpdate {
 export interface CheckRecord extends CheckPlan {
 	lastCheckedAt: Date;
 	/** Left out to keep the stored state; `null` clears it. */
-	state?: Prisma.InputJsonValue | null;
+	state?: InputJsonValue | null;
 }
 
 /** The persistence the poller needs, kept narrow so a test can back it with plain arrays. */
@@ -70,79 +72,62 @@ export interface SocialStore {
 	): Promise<void>;
 }
 
-export function createSocialStore(prisma: PrismaClient): SocialStore {
+export function createSocialStore(db: Database): SocialStore {
 	return {
 		findDueSources(provider, now, limit) {
-			return prisma.socialSource.findMany({
-				where: {
-					provider,
-					subscriptions: { some: {} },
-					AND: [
-						{ OR: [{ nextCheckAt: { lte: now } }, { checkRequested: true }] },
-						{ OR: [{ claimedUntil: null }, { claimedUntil: { lte: now } }] },
-					],
-				},
-				include: {
-					subscriptions: {
-						include: { guild: { select: { notificationsEnabled: true } } },
-					},
-				},
-				orderBy: [{ checkRequested: "desc" }, { nextCheckAt: "asc" }],
-				take: limit,
-			});
+			return fetchDueSources(db.orm, provider, now, limit);
 		},
 		async claimSource(
 			{ id, claimedUntil, lastCheckedAt, provider, checkRequested },
 			leaseUntil,
 		) {
-			const { count } = await prisma.socialSource.updateMany({
-				where: { id, claimedUntil, lastCheckedAt },
-				data: {
+			const count = await updateSocialSources(
+				db.orm,
+				{ id, claimedUntil, lastCheckedAt },
+				{
 					claimedUntil: leaseUntil,
 					checkRequested: false,
 					// Persist a full-read marker before consuming a push, so failure or process death cannot lose it.
 					...(provider === SocialProviderName.YouTube && checkRequested
-						? { state: PrismaNamespace.DbNull }
+						? { state: null }
 						: {}),
 				},
-			});
+			);
 			return count === 1;
 		},
 		async renewClaim(id, lease, leaseUntil) {
-			const { count } = await prisma.socialSource.updateMany({
-				where: { id, claimedUntil: lease },
-				data: { claimedUntil: leaseUntil },
-			});
+			const count = await updateSocialSources(
+				db.orm,
+				{ id, claimedUntil: lease },
+				{ claimedUntil: leaseUntil },
+			);
 			return count === 1;
 		},
 		async deferSource(id, until, retryRead = false) {
-			await prisma.socialSource.updateMany({
-				where: { id },
-				data: {
+			await updateSocialSources(
+				db.orm,
+				{ id },
+				{
 					nextCheckAt: until,
 					checkRequested: false,
-					...(retryRead ? { state: PrismaNamespace.DbNull } : {}),
+					...(retryRead ? { state: null } : {}),
 				},
-			});
+			);
 		},
 		async recordCheck(id, lease, { state, ...record }) {
-			await prisma.socialSource.updateMany({
-				where: { id, claimedUntil: lease },
-				data: {
+			await updateSocialSources(
+				db.orm,
+				{ id, claimedUntil: lease },
+				{
 					...record,
 					claimedUntil: null,
-					...(state === undefined
-						? {}
-						: { state: state ?? PrismaNamespace.DbNull }),
+					...(state === undefined ? {} : { state }),
 				},
-			});
+			);
 		},
 		async updateSubscription(key, update) {
-			// `updateMany` because a member can remove the subscription while it is being checked.
-			await prisma.guildSocialSubscription.updateMany({
-				where: key,
-				data: update,
-			});
+			// A count rather than a row, because a member can remove the subscription while it is being checked.
+			await updateSocialDelivery(db.orm, key, update);
 		},
 	};
 }

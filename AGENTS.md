@@ -13,10 +13,17 @@ when the schema changes).
 - Build: `pnpm build` (`stars build`, using tsdown / rolldown)
 - Lint + format: `pnpm lint` (oxlint + oxfmt --check); auto-fix with
   `pnpm lint:fix`
-- Prisma client output: `src/generated/prisma/` — regenerate with
-  `pnpm prisma:generate`
-- No Prisma `migrations/` directory exists; the schema is applied via
-  `prisma db push` during development.
+- Prisma 8. The data contract is `src/contract.prisma`; `pnpm prisma:generate`
+  writes `contract.json` and `contract.d.ts` to `src/generated/prisma/`.
+- `container.prisma` is the Prisma 8 client. Every query is a storage function
+  in `src/lib/database/<domain>/storage.ts`, exported by `#lib/database`. Reads
+  and single writes take `db.orm` or `tx.orm`; functions that open a transaction
+  take `db`. Add one there before a caller needs it. A test that stubs the
+  database mocks the storage modules with `tests/helpers/database.ts`.
+- No `migrations/` directory exists; the schema is applied with
+  `prisma db update`.
+- `tests/database.test.ts` runs against a real Postgres when `DATABASE_TEST_URL`
+  is set, and empties its tables. Without it, it is skipped.
 - Plans produced by **prometheus** are stored under `.atlas/plans/`.
 - Conventional Commits are required.
 - Translations: [Tolgee](https://tolgee.io) (migrated from Crowdin). Config in
@@ -86,7 +93,7 @@ Apply the schema after Postgres is healthy:
 
 ```bash
 pnpm prisma:generate
-pnpm exec prisma db push
+pnpm exec prisma db update
 ```
 
 `compose.dev.yaml` defines no Redis service, and the unused `ioredis` dependency
@@ -99,14 +106,15 @@ The `pnpm` image tag in the `Dockerfile` follows `packageManager` in
 `package.json`. The runtime image has no pnpm: run scripts there with `node` or
 `node_modules/.bin/*`.
 
-The Docker image carries the schema and the Prisma CLI. Production runs
-`node_modules/.bin/prisma db push` as Railway's pre-deploy command, against
-`DATABASE_DIRECT_URL` (Postgres without PgBouncer), so a deployment only goes
-live once its schema is applied. `db push` refuses a change that would lose
-data: the deployment then fails and the previous one keeps running, and the
-change has to be applied by hand. Anywhere else, run `pnpm exec prisma db push`
-yourself after a change to `prisma/schema.prisma`: without the tables the bot
-still boots, but the social poller logs an error on every tick.
+The Docker image carries the data contract and the Prisma CLI. Production runs
+`node_modules/.bin/prisma db update --no-advance-ref` as Railway's pre-deploy
+command, against `DATABASE_DIRECT_URL` (Postgres without PgBouncer), so a
+deployment only goes live once its schema is applied. `db update` refuses a
+change that would lose data: the deployment then fails and the previous one
+keeps running, and the change has to be applied by hand. Anywhere else, run
+`pnpm exec prisma db update` yourself after a change to `src/contract.prisma`:
+without the tables the bot still boots, but the social poller logs an error on
+every tick.
 
 ### Environment variables
 

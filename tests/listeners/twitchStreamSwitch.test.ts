@@ -8,6 +8,12 @@ import { container } from "@wolfstar/http-framework";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { UserListener as OfflineListener } from "../../src/listeners/twitch/twitchStreamOffline.ts";
 import { UserListener as OnlineListener } from "../../src/listeners/twitch/twitchStreamOnline.ts";
+import { database } from "../helpers/database.ts";
+
+vi.mock(
+	"#lib/database/twitch/storage",
+	async () => (await import("../helpers/database.ts")).twitchStorage,
+);
 
 const notifications = vi.hoisted(() => ({
 	sendOnlineNotification: vi.fn(),
@@ -25,8 +31,6 @@ vi.mock("@wolfstar/twitch-helpers", async (importOriginal) => {
 		await importOriginal<typeof import("@wolfstar/twitch-helpers")>();
 	return { ...actual, fetchStream: vi.fn(async () => null) };
 });
-
-const findFirst = vi.fn();
 
 function makeListener<Piece>(
 	ListenerClass: new (context: never) => Piece,
@@ -73,7 +77,7 @@ function makeTwitchSubscription(streamerId: string) {
 
 beforeEach(() => {
 	vi.clearAllMocks();
-	container.prisma = { twitchSubscription: { findFirst } } as never;
+	container.prisma = { orm: {} } as never;
 	notifications.sendOnlineNotification.mockResolvedValue(ok());
 	notifications.sendOfflineNotification.mockResolvedValue(ok());
 });
@@ -81,7 +85,9 @@ beforeEach(() => {
 describe("a guild whose notifications are off", () => {
 	it("gets no live notification, while the other guilds of the streamer do", async () => {
 		// A streamer of its own per test: the drip remembers a channel it just posted in.
-		findFirst.mockResolvedValue(makeTwitchSubscription("online-streamer"));
+		database.fetchTwitchSubscription.mockResolvedValue(
+			makeTwitchSubscription("online-streamer"),
+		);
 		const listener = makeListener(OnlineListener, "twitchStreamOnline");
 
 		await listener.run({
@@ -96,7 +102,9 @@ describe("a guild whose notifications are off", () => {
 	});
 
 	it("gets no offline notification either", async () => {
-		findFirst.mockResolvedValue(makeTwitchSubscription("offline-streamer"));
+		database.fetchTwitchSubscription.mockResolvedValue(
+			makeTwitchSubscription("offline-streamer"),
+		);
 		const listener = makeListener(OfflineListener, "twitchStreamOffline");
 
 		await listener.run({

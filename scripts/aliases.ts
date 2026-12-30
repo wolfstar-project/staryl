@@ -20,10 +20,6 @@ export const aliasEntries = [
 		},
 	},
 	{
-		find: "#generated/prisma",
-		replacement: resolve(RootDir, "src/generated/prisma/client.ts"),
-	},
-	{
 		find: "#common",
 		replacement: "#common",
 		customResolver(source: string) {

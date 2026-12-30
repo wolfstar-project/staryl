@@ -13,7 +13,7 @@ import type {
 } from "#social/store";
 import type { NotificationTarget } from "#utils/notificationDelivery";
 import type { Result } from "@sapphire/result";
-import { SocialProviderName, Prisma } from "#generated/prisma";
+import { SocialProviderName } from "#lib/database";
 import {
 	AuthFailurePause,
 	ClaimLease,
@@ -28,6 +28,12 @@ import { NotificationDeliveryError } from "#utils/notificationDelivery";
 import { err, ok } from "@sapphire/result";
 import { Time } from "@sapphire/time-utilities";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { database } from "../../helpers/database.ts";
+
+vi.mock(
+	"#lib/database/social/storage",
+	async () => (await import("../../helpers/database.ts")).socialStorage,
+);
 
 const Now = Date.UTC(2026, 10, 1, 12);
 const CheckInterval = Time.Minute * 10;
@@ -922,37 +928,29 @@ describe("durable push read intent", () => {
 				checkRequested: true,
 				state: { baselineRead: true },
 			});
-			const prisma = {
-				socialSource: {
-					findMany: vi.fn(async () =>
-						row.checkRequested || row.nextCheckAt.getTime() <= clock
-							? [structuredClone(row)]
-							: [],
-					),
-					updateMany: vi.fn(async ({ where, data }) => {
-						if (
-							"claimedUntil" in where &&
-							row.claimedUntil?.getTime() !== where.claimedUntil?.getTime()
-						)
-							return { count: 0 };
-						const stored = {
-							...data,
-							...("state" in data
-								? { state: data.state === Prisma.DbNull ? null : data.state }
-								: {}),
-						};
-						Object.assign(row, stored);
-						return { count: 1 };
-					}),
+			database.fetchDueSources.mockImplementation(async () =>
+				row.checkRequested || row.nextCheckAt.getTime() <= clock
+					? [structuredClone(row)]
+					: [],
+			);
+			database.updateSocialSources.mockImplementation(
+				async (_orm, where, data) => {
+					if (
+						"claimedUntil" in where &&
+						row.claimedUntil?.getTime() !== where.claimedUntil?.getTime()
+					)
+						return 0;
+					Object.assign(row, data);
+					return 1;
 				},
-				guildSocialSubscription: {
-					updateMany: vi.fn(async ({ data }) => {
-						Object.assign(row.subscriptions[0], data);
-						return { count: 1 };
-					}),
+			);
+			database.updateSocialDelivery.mockImplementation(
+				async (_orm, _key, data) => {
+					Object.assign(row.subscriptions[0]!, data);
+					return 1;
 				},
-			};
-			const store = createSocialStore(prisma as never);
+			);
+			const store = createSocialStore({ orm: {} } as never);
 			const { delivery, posted } = makeDelivery();
 			let fail = reason === "failed read";
 			const provider = makeProvider(

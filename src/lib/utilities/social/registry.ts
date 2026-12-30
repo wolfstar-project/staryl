@@ -1,4 +1,4 @@
-import type { SocialProviderName } from "#lib/setup/prisma";
+import type { SocialProviderName } from "#lib/database";
 import type { SocialProvider } from "#social/provider";
 import { socialDelivery } from "#social/notifications";
 import { SocialPoller } from "#social/poller";

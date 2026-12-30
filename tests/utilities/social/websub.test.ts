@@ -12,6 +12,24 @@ import { container } from "@wolfstar/http-framework";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UserRoute as VerifyRoute } from "../../../src/routes/youtube/websub.get.ts";
 import { UserRoute as PushRoute } from "../../../src/routes/youtube/websub.post.ts";
+import { database } from "../../helpers/database.ts";
+
+vi.mock(
+	"#lib/database/guild/storage",
+	async () => (await import("../../helpers/database.ts")).guildStorage,
+);
+vi.mock(
+	"#lib/database/twitch/storage",
+	async () => (await import("../../helpers/database.ts")).twitchStorage,
+);
+vi.mock(
+	"#lib/database/social/storage",
+	async () => (await import("../../helpers/database.ts")).socialStorage,
+);
+vi.mock(
+	"#lib/database/connections/storage",
+	async () => (await import("../../helpers/database.ts")).connectionStorage,
+);
 
 const ChannelId = "UC_x5XG1OV2P6uZZ5FSM9Ttw";
 const Secret = "secret";
@@ -21,10 +39,6 @@ function sign(body: string, secret = Secret, algorithm = "sha1") {
 	const digest = createHmac(algorithm, secret).update(body).digest("hex");
 	return `${algorithm}=${digest}`;
 }
-
-const prismaMock = {
-	socialSource: { count: vi.fn(), updateMany: vi.fn() },
-};
 
 function makeResponse() {
 	const response = {
@@ -55,14 +69,14 @@ function run(
 
 beforeEach(() => {
 	vi.clearAllMocks();
-	container.prisma = prismaMock as never;
+	container.prisma = { orm: {} } as never;
 	vi.stubEnv(
 		"YOUTUBE_WEBSUB_CALLBACK",
 		"https://staryl.example/youtube/websub",
 	);
 	vi.stubEnv("YOUTUBE_WEBSUB_SECRET", Secret);
-	prismaMock.socialSource.count.mockResolvedValue(1);
-	prismaMock.socialSource.updateMany.mockResolvedValue({ count: 1 });
+	database.countSocialSources.mockResolvedValue(1);
+	database.updateSocialSources.mockResolvedValue(1);
 });
 
 afterEach(() => {
@@ -135,7 +149,7 @@ describe("GET /youtube/websub", () => {
 				query: { ...query, "hub.lease_seconds": lease } as never,
 			});
 			expect(response.statusCode).toBe(400);
-			expect(prismaMock.socialSource.updateMany).not.toHaveBeenCalled();
+			expect(database.updateSocialSources).not.toHaveBeenCalled();
 		},
 	);
 	it.each([
@@ -149,7 +163,7 @@ describe("GET /youtube/websub", () => {
 			await run(VerifyRoute, {
 				query: { ...query, "hub.lease_seconds": lease } as never,
 			});
-			const data = prismaMock.socialSource.updateMany.mock.calls[0][0].data;
+			const data = database.updateSocialSources.mock.calls[0][2];
 			expect(data.websubRequestedAt).toBeNull();
 			expect(data.websubExpiresAt.getTime()).toBeGreaterThanOrEqual(
 				start + seconds * 1000,
@@ -180,7 +194,7 @@ describe("GET /youtube/websub", () => {
 			1,
 		],
 	])("refuses %s", async (_, request, followers) => {
-		prismaMock.socialSource.count.mockResolvedValue(followers);
+		database.countSocialSources.mockResolvedValue(followers);
 
 		const response = await run(VerifyRoute, { query: request as never });
 
@@ -209,10 +223,11 @@ describe("POST /youtube/websub", () => {
 	it("asks for a check of the channel, without posting anything itself", async () => {
 		await push(Body, sign(Body));
 
-		expect(prismaMock.socialSource.updateMany).toHaveBeenCalledWith({
-			where: { provider: "YouTube", target: ChannelId },
-			data: { checkRequested: true },
-		});
+		expect(database.updateSocialSources).toHaveBeenCalledWith(
+			expect.anything(),
+			{ provider: "YouTube", target: ChannelId },
+			{ checkRequested: true },
+		);
 	});
 
 	it("answers success to a forged push, and does nothing with it", async () => {
@@ -221,7 +236,7 @@ describe("POST /youtube/websub", () => {
 		const response = await push(Body, sign(Body, "forged"));
 
 		expect(response.statusCode).toBe(200);
-		expect(prismaMock.socialSource.updateMany).not.toHaveBeenCalled();
+		expect(database.updateSocialSources).not.toHaveBeenCalled();
 	});
 
 	it("stops reading a push far larger than any real one", async () => {
@@ -230,6 +245,6 @@ describe("POST /youtube/websub", () => {
 		const response = await push(huge, sign(huge));
 
 		expect(response.statusCode).toBe(200);
-		expect(prismaMock.socialSource.updateMany).not.toHaveBeenCalled();
+		expect(database.updateSocialSources).not.toHaveBeenCalled();
 	});
 });

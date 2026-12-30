@@ -3,6 +3,12 @@ import { readConnectedMedia, sealSocialToken } from "#social/connectedAccounts";
 import { err, ok } from "@sapphire/result";
 import { container } from "@wolfstar/http-framework";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { database } from "../../helpers/database.ts";
+
+vi.mock(
+	"#lib/database/connections/storage",
+	async () => (await import("../../helpers/database.ts")).connectionStorage,
+);
 const key = "ab".repeat(32);
 const token = {
 	accessToken: "current",
@@ -11,7 +17,6 @@ const token = {
 	displayName: "Creator",
 	expiresAt: Date.now() + 3600000,
 };
-const db = { socialConnection: { findUnique: vi.fn(), updateMany: vi.fn() } };
 const client: ConnectedAccountApi = {
 	name: "Instagram",
 	configured: true,
@@ -25,13 +30,14 @@ const client: ConnectedAccountApi = {
 beforeEach(() => {
 	vi.resetAllMocks();
 	vi.stubEnv("SOCIAL_TOKEN_KEY", key);
-	container.prisma = db as never;
-	db.socialConnection.findUnique.mockResolvedValue({
+	container.prisma = { orm: {} } as never;
+	database.fetchSocialConnection.mockResolvedValue({
 		provider: "Instagram",
 		target: "1:42",
 		credentials: sealSocialToken(token, key),
 	});
-	db.socialConnection.updateMany.mockResolvedValue({ count: 1 });
+	database.claimSocialConnectionRefresh.mockResolvedValue(1);
+	database.updateSocialConnections.mockResolvedValue(1);
 	vi.mocked(client.refresh).mockResolvedValue(err({ _tag: "Unavailable" }));
 	vi.mocked(client.media).mockResolvedValue(ok([]));
 });
@@ -41,13 +47,13 @@ it("continues reading with a valid token after a transient refresh failure", asy
 	expect(client.media).toHaveBeenCalledWith(token);
 });
 it("continues reading while another worker owns the refresh lease", async () => {
-	db.socialConnection.updateMany.mockResolvedValue({ count: 0 });
+	database.claimSocialConnectionRefresh.mockResolvedValue(0);
 	expect((await readConnectedMedia(client, "1:42")).isOk()).toBe(true);
 	expect(client.refresh).not.toHaveBeenCalled();
 	expect(client.media).toHaveBeenCalledWith(token);
 });
 it("surfaces refresh failure once the current token has expired", async () => {
-	db.socialConnection.findUnique.mockResolvedValue({
+	database.fetchSocialConnection.mockResolvedValue({
 		provider: "Instagram",
 		target: "1:42",
 		credentials: sealSocialToken({ ...token, expiresAt: 0 }, key),
@@ -67,14 +73,13 @@ it("treats lost keys and corrupt envelopes as a reconnection problem", async () 
 	expect(client.media).not.toHaveBeenCalled();
 });
 it("does not deliver with an expired token whose refresh was superseded", async () => {
-	db.socialConnection.findUnique.mockResolvedValue({
+	database.fetchSocialConnection.mockResolvedValue({
 		provider: "Instagram",
 		target: "1:42",
 		credentials: sealSocialToken({ ...token, expiresAt: 0 }, key),
 	});
-	db.socialConnection.updateMany
-		.mockResolvedValueOnce({ count: 1 })
-		.mockResolvedValueOnce({ count: 0 });
+	database.claimSocialConnectionRefresh.mockResolvedValue(1);
+	database.updateSocialConnections.mockResolvedValue(0);
 	vi.mocked(client.refresh).mockResolvedValue(
 		ok({ ...token, accessToken: "renewed" }),
 	);

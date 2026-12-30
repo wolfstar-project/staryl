@@ -1,6 +1,24 @@
 import { handleSubscriptionRevoked } from "#twitch/revocations";
 import { container } from "@wolfstar/http-framework";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { database } from "../helpers/database.ts";
+
+vi.mock(
+	"#lib/database/guild/storage",
+	async () => (await import("../helpers/database.ts")).guildStorage,
+);
+vi.mock(
+	"#lib/database/twitch/storage",
+	async () => (await import("../helpers/database.ts")).twitchStorage,
+);
+vi.mock(
+	"#lib/database/social/storage",
+	async () => (await import("../helpers/database.ts")).socialStorage,
+);
+vi.mock(
+	"#lib/database/connections/storage",
+	async () => (await import("../helpers/database.ts")).connectionStorage,
+);
 
 vi.mock("@wolfstar/twitch-helpers", async (importOriginal) => {
 	const actual =
@@ -19,10 +37,6 @@ const {
 	removeEventSubscription,
 } = await import("@wolfstar/twitch-helpers");
 
-const prismaMock = {
-	twitchSubscription: { findFirst: vi.fn(), updateMany: vi.fn() },
-};
-
 const Stored = {
 	id: 1n,
 	streamerId: "123",
@@ -32,10 +46,10 @@ const Stored = {
 
 beforeEach(() => {
 	vi.clearAllMocks();
-	container.prisma = prismaMock as never;
+	container.prisma = { orm: {} } as never;
 	vi.mocked(areTwitchEventSubCredentialsSet).mockReturnValue(true);
-	prismaMock.twitchSubscription.findFirst.mockResolvedValue(Stored);
-	prismaMock.twitchSubscription.updateMany.mockResolvedValue({ count: 1 });
+	database.fetchTwitchSubscription.mockResolvedValue(Stored);
+	database.updateTwitchSubscriptions.mockResolvedValue(1);
 	vi.spyOn(container.logger, "error").mockImplementation(() => undefined);
 });
 
@@ -48,29 +62,29 @@ describe("handleSubscriptionRevoked", () => {
 
 		expect(await revoke()).toBe("renewed");
 		expect(addEventSubscription).toHaveBeenCalledWith("123", "stream.online");
-		expect(prismaMock.twitchSubscription.updateMany).toHaveBeenCalledWith({
-			where: { subscriptionId: "old" },
-			data: { subscriptionId: "new", revokedReason: null },
-		});
+		expect(database.updateTwitchSubscriptions).toHaveBeenCalledWith(
+			expect.anything(),
+			"old",
+			{ subscriptionId: "new", revokedReason: null },
+		);
 	});
 
 	it("does not leave an orphan behind when the renewal cannot be stored", async () => {
 		vi.mocked(addEventSubscription).mockResolvedValue({ id: "new" } as never);
-		prismaMock.twitchSubscription.updateMany.mockRejectedValueOnce(
-			new Error("down"),
-		);
+		database.updateTwitchSubscriptions.mockRejectedValueOnce(new Error("down"));
 
 		expect(await revoke()).toBe("recorded");
 		expect(removeEventSubscription).toHaveBeenCalledWith("new");
-		expect(prismaMock.twitchSubscription.updateMany).toHaveBeenLastCalledWith({
-			where: { subscriptionId: "old" },
-			data: { revokedReason: "notification_failures_exceeded" },
-		});
+		expect(database.updateTwitchSubscriptions).toHaveBeenLastCalledWith(
+			expect.anything(),
+			"old",
+			{ revokedReason: "notification_failures_exceeded" },
+		);
 	});
 
 	it("removes the replacement when the row vanished during the renewal", async () => {
 		vi.mocked(addEventSubscription).mockResolvedValue({ id: "new" } as never);
-		prismaMock.twitchSubscription.updateMany.mockResolvedValue({ count: 0 });
+		database.updateTwitchSubscriptions.mockResolvedValue(0);
 
 		expect(await revoke()).toBe("recorded");
 		expect(removeEventSubscription).toHaveBeenCalledWith("new");
@@ -80,10 +94,11 @@ describe("handleSubscriptionRevoked", () => {
 		vi.mocked(addEventSubscription).mockRejectedValue(new Error("nope"));
 
 		expect(await revoke()).toBe("recorded");
-		expect(prismaMock.twitchSubscription.updateMany).toHaveBeenCalledWith({
-			where: { subscriptionId: "old" },
-			data: { revokedReason: "notification_failures_exceeded" },
-		});
+		expect(database.updateTwitchSubscriptions).toHaveBeenCalledWith(
+			expect.anything(),
+			"old",
+			{ revokedReason: "notification_failures_exceeded" },
+		);
 	});
 
 	it("does not try again for a streamer who deleted their account", async () => {
@@ -99,9 +114,9 @@ describe("handleSubscriptionRevoked", () => {
 	});
 
 	it("ignores a subscription it does not know", async () => {
-		prismaMock.twitchSubscription.findFirst.mockResolvedValue(null);
+		database.fetchTwitchSubscription.mockResolvedValue(null);
 
 		expect(await revoke()).toBe("ignored");
-		expect(prismaMock.twitchSubscription.updateMany).not.toHaveBeenCalled();
+		expect(database.updateTwitchSubscriptions).not.toHaveBeenCalled();
 	});
 });

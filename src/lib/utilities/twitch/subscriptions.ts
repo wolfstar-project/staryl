@@ -1,8 +1,7 @@
 import type {
 	GuildSubscription,
-	Prisma,
-	TwitchSubscription,
-} from "#lib/setup/prisma";
+	GuildSubscriptionWithTwitch,
+} from "#lib/database";
 import type { Command } from "@wolfstar/http-framework";
 import type {
 	TwitchEventSubResult,
@@ -10,7 +9,16 @@ import type {
 	TwitchHelixUsersSearchResult,
 } from "@wolfstar/twitch-helpers";
 import type { APIChannel } from "discord-api-types/v10";
-import { TwitchSubscriptionType } from "#generated/prisma";
+import {
+	TwitchSubscriptionType,
+	countGuildSubscriptions,
+	createGuildSubscriptionWithinLimit,
+	createTwitchSubscription,
+	deleteGuildSubscription,
+	deleteTwitchSubscription,
+	fetchGuildSubscriptions,
+	fetchTwitchSubscription,
+} from "#lib/database";
 import {
 	sendOfflineNotification,
 	sendOnlineNotification,
@@ -101,9 +109,7 @@ export const DeliveryErrorKeys = {
 	missingMessage: "commands/twitch:testMissingMessage",
 } as const;
 
-export type GuildSubscriptionWithTwitch = GuildSubscription & {
-	twitchSubscription: TwitchSubscription;
-};
+export type { GuildSubscriptionWithTwitch };
 
 export interface TwitchSubscriptionOptions {
 	streamer: string;
@@ -142,10 +148,7 @@ export function getGuildSubscriptions(
 	guildId: bigint,
 ): Promise<Result<GuildSubscriptionWithTwitch[], unknown>> {
 	return Result.fromAsync(() =>
-		container.prisma.guildSubscription.findMany({
-			where: { guildId },
-			include: { twitchSubscription: true },
-		}),
+		fetchGuildSubscriptions(container.prisma.orm, guildId),
 	);
 }
 
@@ -156,44 +159,6 @@ export function getSubscriptionStatus(
 	return subscription === TwitchSubscriptionType.StreamOnline
 		? statuses.live
 		: statuses.offline;
-}
-
-/**
- * Stores a guild subscription and, in the same write, connects or creates its shared
- * `TwitchSubscription`, unless the guild already has `limit` Twitch live notifications. The
- * count and the insert share a lock on the guild, so adds running at once cannot each see room
- * for one more and overshoot the limit together. Answers whether it inserted.
- */
-export function createGuildSubscriptionWithinLimit(
-	guildId: bigint,
-	channelId: bigint,
-	message: string | null,
-	twitchSubscription: Prisma.TwitchSubscriptionCreateNestedOneWithoutGuildSubscriptionInput,
-	limit: number,
-) {
-	return container.prisma.$transaction(async (transaction) => {
-		await transaction.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(${guildId})`;
-		const count = await transaction.guildSubscription.count({
-			where: { guildId },
-		});
-		if (count >= limit) return false;
-
-		await transaction.guildSubscription.create({
-			data: {
-				channelId,
-				message: message ?? undefined,
-				guild: {
-					connectOrCreate: {
-						where: { id: guildId },
-						create: { id: guildId },
-					},
-				},
-				twitchSubscription,
-			},
-			select: null,
-		});
-		return true;
-	});
 }
 
 /**
@@ -418,26 +383,22 @@ export async function fetchStreamerNames(streamerIds: readonly string[]) {
 }
 
 export async function deleteSubscription(subscription: GuildSubscription) {
-	await container.prisma.guildSubscription.delete({
-		where: {
-			guildId_channelId_subscriptionId: {
-				guildId: subscription.guildId,
-				channelId: subscription.channelId,
-				subscriptionId: subscription.subscriptionId,
-			},
-		},
-		select: null,
+	await deleteGuildSubscription(container.prisma.orm, {
+		guildId: subscription.guildId,
+		channelId: subscription.channelId,
+		subscriptionId: subscription.subscriptionId,
 	});
 }
 
 export async function removeSubscription(
 	subscriptionId: bigint,
 ): Promise<void> {
-	const twitchSubscription =
-		await container.prisma.twitchSubscription.findFirst({
-			where: { id: subscriptionId },
-			include: { guildSubscription: true },
-		});
+	const twitchSubscription = await fetchTwitchSubscription(
+		container.prisma.orm,
+		{
+			id: subscriptionId,
+		},
+	);
 	if (!twitchSubscription) return;
 	if (twitchSubscription.guildSubscription.length === 0) {
 		// Twitch already dropped a revoked subscription, so deleting it again would only fail.
@@ -445,10 +406,7 @@ export async function removeSubscription(
 			await removeEventSubscription(twitchSubscription.subscriptionId);
 		}
 
-		await container.prisma.twitchSubscription.delete({
-			where: { id: subscriptionId },
-			select: null,
-		});
+		await deleteTwitchSubscription(container.prisma.orm, subscriptionId);
 	}
 }
 
@@ -481,7 +439,7 @@ export async function addSubscription(
 	// limit, or the free value when it does not answer. Checked before the streamer is looked up, so a full
 	// guild costs no request to Twitch, and again with the insert, which is what holds against parallel adds.
 	const countResult = await Result.fromAsync(() =>
-		container.prisma.guildSubscription.count({ where: { guildId } }),
+		countGuildSubscriptions(container.prisma.orm, guildId),
 	);
 	if (countResult.isErr()) {
 		container.logger.error(
@@ -506,13 +464,11 @@ export async function addSubscription(
 
 	const existingResult = await Result.fromAsync(() =>
 		Promise.all([
-			container.prisma.twitchSubscription.findFirst({
-				where: { streamerId: streamer.id, subscriptionType: type },
+			fetchTwitchSubscription(container.prisma.orm, {
+				streamerId: streamer.id,
+				subscriptionType: type,
 			}),
-			container.prisma.guildSubscription.findMany({
-				where: { guildId, channelId },
-				include: { twitchSubscription: true },
-			}),
+			fetchGuildSubscriptions(container.prisma.orm, guildId, { channelId }),
 		]),
 	);
 	if (existingResult.isErr()) {
@@ -553,10 +509,13 @@ export async function addSubscription(
 
 		const createdResult = await Result.fromAsync(() =>
 			createGuildSubscriptionWithinLimit(
-				guildId,
-				channelId,
-				message,
-				{ connect: { id: streamerForType.id } },
+				container.prisma,
+				{
+					guildId,
+					channelId,
+					message: message ?? undefined,
+					twitchSubscription: { id: streamerForType.id },
+				},
 				maximumTwitchSubscriptions,
 			),
 		);
@@ -603,11 +562,12 @@ export async function addSubscription(
 		// `GuildSubscription` row that owns it.
 		const createdResult = await Result.fromAsync(() =>
 			createGuildSubscriptionWithinLimit(
-				guildId,
-				channelId,
-				message,
+				container.prisma,
 				{
-					create: {
+					guildId,
+					channelId,
+					message: message ?? undefined,
+					twitchSubscription: {
 						streamerId: streamer.id,
 						subscriptionId: subscription.id,
 						subscriptionType: type,
@@ -659,13 +619,10 @@ export async function addSubscription(
 					// The subscription is still live on Twitch, so persist the shared row alone: a later add
 					// reuses it through the `connect` branch instead of hitting Twitch's 409 forever.
 					const recoveryResult = await Result.fromAsync(() =>
-						container.prisma.twitchSubscription.create({
-							data: {
-								streamerId: streamer.id,
-								subscriptionId: subscription.id,
-								subscriptionType: type,
-							},
-							select: null,
+						createTwitchSubscription(container.prisma.orm, {
+							streamerId: streamer.id,
+							subscriptionId: subscription.id,
+							subscriptionType: type,
 						}),
 					);
 					if (recoveryResult.isErr()) {

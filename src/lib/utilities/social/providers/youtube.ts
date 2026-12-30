@@ -7,7 +7,11 @@ import type {
 } from "#social/provider";
 import type { Result } from "@sapphire/result";
 import { SocialColors } from "#common/constants";
-import { SocialProviderName } from "#generated/prisma";
+import {
+	SocialProviderName,
+	fetchWebSubLease,
+	updateSocialSources,
+} from "#lib/database";
 import { readConnectedJson } from "#social/connectedHttp";
 import { parseFeed } from "#social/feed";
 import {
@@ -119,10 +123,7 @@ export function createYouTubeProvider(
 	): Promise<Result<void, ProviderFailure>> {
 		if (!isWebSubConfigured(env)) return err({ _tag: "Unavailable" });
 		const where = { provider: SocialProviderName.YouTube, target: channelId };
-		const source = await container.prisma.socialSource.findUnique({
-			where: { provider_target: where },
-			select: { websubExpiresAt: true, websubRequestedAt: true },
-		});
+		const source = await fetchWebSubLease(container.prisma.orm, where);
 		if (!source) return err({ _tag: "TargetUnavailable" });
 		if (
 			source.websubExpiresAt &&
@@ -135,9 +136,8 @@ export function createYouTubeProvider(
 			return ok(undefined);
 		const verificationTimedOut = requestedAt !== undefined;
 		const requestStartedAt = new Date(now());
-		await container.prisma.socialSource.updateMany({
-			where,
-			data: { websubRequestedAt: requestStartedAt },
+		await updateSocialSources(container.prisma.orm, where, {
+			websubRequestedAt: requestStartedAt,
 		});
 
 		const response = await sendRequest(request, HubUrl, {
@@ -153,10 +153,11 @@ export function createYouTubeProvider(
 			}),
 		});
 		const clearPending = () =>
-			container.prisma.socialSource.updateMany({
-				where: { ...where, websubRequestedAt: requestStartedAt },
-				data: { websubRequestedAt: null },
-			});
+			updateSocialSources(
+				container.prisma.orm,
+				{ ...where, websubRequestedAt: requestStartedAt },
+				{ websubRequestedAt: null },
+			);
 		if (response.isErr()) {
 			await clearPending();
 			return err(response.unwrapErr());

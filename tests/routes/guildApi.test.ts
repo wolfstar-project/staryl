@@ -20,6 +20,24 @@ import { UserRoute as EditRoute } from "../../src/routes/guilds/[guild]/subscrip
 import { UserRoute as TwitchAddRoute } from "../../src/routes/guilds/[guild]/twitch.post.ts";
 import { UserRoute as TwitchRemoveRoute } from "../../src/routes/guilds/[guild]/twitch/[channel]/[subscription].delete.ts";
 import { UserRoute as TwitchEditRoute } from "../../src/routes/guilds/[guild]/twitch/[channel]/[subscription].patch.ts";
+import { database } from "../helpers/database.ts";
+
+vi.mock(
+	"#lib/database/guild/storage",
+	async () => (await import("../helpers/database.ts")).guildStorage,
+);
+vi.mock(
+	"#lib/database/twitch/storage",
+	async () => (await import("../helpers/database.ts")).twitchStorage,
+);
+vi.mock(
+	"#lib/database/social/storage",
+	async () => (await import("../helpers/database.ts")).socialStorage,
+);
+vi.mock(
+	"#lib/database/connections/storage",
+	async () => (await import("../helpers/database.ts")).connectionStorage,
+);
 
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock("#social/publicFetch", () => ({ fetchPublicUrl: fetchMock }));
@@ -53,31 +71,6 @@ const ChannelId = "800000000000000001";
 const ActorId = "266624760782258186";
 const FeedUrl = "https://example.com/feed.xml";
 const BotRoleId = "900000000000000001";
-
-const prismaMock = {
-	$queryRaw: vi.fn(),
-	$transaction: vi.fn(),
-	guild: { findUnique: vi.fn(), upsert: vi.fn() },
-	guildSubscription: {
-		count: vi.fn(),
-		create: vi.fn(),
-		delete: vi.fn(),
-		findMany: vi.fn(),
-		findUnique: vi.fn(),
-		update: vi.fn(),
-	},
-	twitchSubscription: { create: vi.fn(), delete: vi.fn(), findFirst: vi.fn() },
-	guildSocialSubscription: {
-		count: vi.fn(),
-		create: vi.fn(),
-		delete: vi.fn(),
-		findFirst: vi.fn(),
-		findMany: vi.fn(),
-		findUnique: vi.fn(),
-		update: vi.fn(),
-	},
-	socialSource: { deleteMany: vi.fn() },
-};
 
 function makeSubscription(overrides: Record<string, unknown> = {}) {
 	return {
@@ -176,7 +169,7 @@ function allowPosting(channel: Record<string, unknown> = {}) {
 beforeEach(() => {
 	vi.clearAllMocks();
 	vi.stubEnv("GUILD_API_SECRET", Secret);
-	container.prisma = prismaMock as never;
+	container.prisma = { orm: {} } as never;
 
 	fetchMock.mockResolvedValue(
 		ok({ status: 200, url: FeedUrl, headers: {}, body: Rss }),
@@ -185,32 +178,28 @@ beforeEach(() => {
 	vi.mocked(fetchUsers).mockResolvedValue({
 		data: [{ id: "123", display_name: "CoolStreamer" }],
 	} as never);
-	prismaMock.$queryRaw.mockResolvedValue([]);
-	prismaMock.$transaction.mockImplementation(
-		(run: (transaction: typeof prismaMock) => unknown) => run(prismaMock),
-	);
 	vi.mocked(areTwitchClientCredentialsSet).mockReturnValue(true);
 	vi.mocked(areTwitchEventSubCredentialsSet).mockReturnValue(true);
 	vi.mocked(addEventSubscription).mockResolvedValue({
 		id: "eventsub-1",
 	} as never);
 	vi.mocked(removeEventSubscription).mockResolvedValue(undefined as never);
-	prismaMock.guildSubscription.create.mockResolvedValue({});
-	prismaMock.guildSubscription.count.mockResolvedValue(0);
-	prismaMock.guildSubscription.delete.mockResolvedValue({});
-	prismaMock.guildSubscription.findUnique.mockResolvedValue(null);
-	prismaMock.twitchSubscription.findFirst.mockResolvedValue(null);
-	prismaMock.twitchSubscription.delete.mockResolvedValue({});
-	prismaMock.guild.findUnique.mockResolvedValue(null);
-	prismaMock.guild.upsert.mockResolvedValue({});
-	prismaMock.guildSubscription.findMany.mockResolvedValue([]);
-	prismaMock.guildSocialSubscription.count.mockResolvedValue(0);
-	prismaMock.guildSocialSubscription.create.mockResolvedValue({});
-	prismaMock.guildSocialSubscription.delete.mockResolvedValue({});
-	prismaMock.guildSocialSubscription.findFirst.mockResolvedValue(null);
-	prismaMock.guildSocialSubscription.findMany.mockResolvedValue([]);
-	prismaMock.guildSocialSubscription.findUnique.mockResolvedValue(null);
-	prismaMock.socialSource.deleteMany.mockResolvedValue({ count: 1 });
+	database.createGuildSubscription.mockResolvedValue({});
+	database.countGuildSubscriptions.mockResolvedValue(0);
+	database.deleteGuildSubscription.mockResolvedValue({});
+	database.fetchGuildSubscription.mockResolvedValue(null);
+	database.fetchTwitchSubscription.mockResolvedValue(null);
+	database.deleteTwitchSubscription.mockResolvedValue({});
+	database.fetchNotificationsEnabled.mockResolvedValue(true);
+	database.setNotificationsEnabled.mockResolvedValue(true);
+	database.fetchGuildSubscriptions.mockResolvedValue([]);
+	database.countSocialSubscriptions.mockResolvedValue(0);
+	database.createSocialSubscription.mockResolvedValue({});
+	database.deleteSocialSubscription.mockResolvedValue({});
+	database.fetchFirstSocialSubscription.mockResolvedValue(null);
+	database.fetchSocialSubscriptions.mockResolvedValue([]);
+	database.fetchSocialSubscription.mockResolvedValue(null);
+	database.deleteOrphanedSocialSources.mockResolvedValue(1);
 });
 
 afterEach(() => {
@@ -227,7 +216,7 @@ describe("the credential of the guild API", () => {
 			status: 503,
 			body: { error: "guild-api-disabled" },
 		});
-		expect(prismaMock.guildSocialSubscription.findMany).not.toHaveBeenCalled();
+		expect(database.fetchSocialSubscriptions).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -288,9 +277,7 @@ describe("GET /guilds/:guild/notifications", () => {
 	});
 
 	it("reports the switch once it was turned off", async () => {
-		prismaMock.guild.findUnique.mockResolvedValue({
-			notificationsEnabled: false,
-		});
+		database.fetchNotificationsEnabled.mockResolvedValue(false);
 
 		const { body } = await call(GetRoute);
 
@@ -298,7 +285,7 @@ describe("GET /guilds/:guild/notifications", () => {
 	});
 
 	it("lists a subscription with its health and what the last post failed on", async () => {
-		prismaMock.guildSocialSubscription.findMany.mockResolvedValue([
+		database.fetchSocialSubscriptions.mockResolvedValue([
 			makeSubscription({
 				message: "New post!",
 				filters: { includeKeywords: ["release"] },
@@ -332,7 +319,7 @@ describe("GET /guilds/:guild/notifications", () => {
 	});
 
 	it("marks the subscription of a connected account as not manageable", async () => {
-		prismaMock.guildSocialSubscription.findMany.mockResolvedValue([
+		database.fetchSocialSubscriptions.mockResolvedValue([
 			makeSubscription({
 				source: { ...makeSubscription().source, provider: "Instagram" },
 			}),
@@ -385,7 +372,7 @@ describe("GET /guilds/:guild/notifications", () => {
 	};
 
 	it("lists the Twitch live subscriptions, revoked ones included", async () => {
-		prismaMock.guildSubscription.findMany.mockResolvedValue([liveSubscription]);
+		database.fetchGuildSubscriptions.mockResolvedValue([liveSubscription]);
 
 		const { body } = await call(GetRoute);
 
@@ -404,7 +391,7 @@ describe("GET /guilds/:guild/notifications", () => {
 
 	it("still lists a Twitch live subscription when Twitch does not answer", async () => {
 		vi.mocked(fetchUsers).mockRejectedValue(new Error("Twitch is down"));
-		prismaMock.guildSubscription.findMany.mockResolvedValue([liveSubscription]);
+		database.fetchGuildSubscriptions.mockResolvedValue([liveSubscription]);
 
 		const { body } = await call(GetRoute);
 
@@ -422,19 +409,15 @@ describe("PATCH /guilds/:guild/notifications", () => {
 			status: 200,
 			body: { enabled: false, previous: true },
 		});
-		expect(prismaMock.guild.upsert).toHaveBeenCalledWith(
-			expect.objectContaining({
-				where: { id: BigInt(GuildId) },
-				create: { id: BigInt(GuildId), notificationsEnabled: false },
-				update: { notificationsEnabled: false },
-			}),
+		expect(database.setNotificationsEnabled).toHaveBeenCalledWith(
+			expect.anything(),
+			BigInt(GuildId),
+			false,
 		);
 	});
 
 	it("answers what the switch was, so a repeat reads as one", async () => {
-		prismaMock.guild.findUnique.mockResolvedValue({
-			notificationsEnabled: false,
-		});
+		database.setNotificationsEnabled.mockResolvedValue(false);
 
 		const answer = await call(PatchRoute, { body: { enabled: false } });
 
@@ -447,7 +430,7 @@ describe("PATCH /guilds/:guild/notifications", () => {
 			const answer = await call(PatchRoute, { body });
 
 			expect(answer).toEqual({ status: 400, body: { error: "invalid-body" } });
-			expect(prismaMock.guild.upsert).not.toHaveBeenCalled();
+			expect(database.setNotificationsEnabled).not.toHaveBeenCalled();
 		},
 	);
 });
@@ -456,9 +439,7 @@ describe("POST /guilds/:guild/subscriptions", () => {
 	const body = { provider: "Rss", target: FeedUrl, channelId: ChannelId };
 
 	it("follows the target and answers with the guild's subscriptions", async () => {
-		prismaMock.guildSocialSubscription.findMany.mockResolvedValue([
-			makeSubscription(),
-		]);
+		database.fetchSocialSubscriptions.mockResolvedValue([makeSubscription()]);
 
 		const answer = await call(AddRoute, {
 			body: { ...body, message: "  New post!  " },
@@ -469,7 +450,7 @@ describe("POST /guilds/:guild/subscriptions", () => {
 			subscription: { sourceId: "5", channelId: ChannelId, target: FeedUrl },
 			subscriptions: [{ sourceId: "5", channelId: ChannelId }],
 		});
-		const { data } = prismaMock.guildSocialSubscription.create.mock.calls[0][0];
+		const [, data] = database.createSocialSubscription.mock.calls[0];
 		expect(data).toMatchObject({
 			channelId: BigInt(ChannelId),
 			message: "New post!",
@@ -477,7 +458,7 @@ describe("POST /guilds/:guild/subscriptions", () => {
 	});
 
 	it("still answers 201 when the list cannot be read after the subscription was saved", async () => {
-		prismaMock.guildSocialSubscription.findMany.mockRejectedValue(
+		database.fetchSocialSubscriptions.mockRejectedValue(
 			new Error("connection lost"),
 		);
 
@@ -488,7 +469,7 @@ describe("POST /guilds/:guild/subscriptions", () => {
 			status: 201,
 			body: { subscription: null, subscriptions: null },
 		});
-		expect(prismaMock.guildSocialSubscription.create).toHaveBeenCalledOnce();
+		expect(database.createSocialSubscription).toHaveBeenCalledOnce();
 	});
 
 	it.each([
@@ -501,7 +482,7 @@ describe("POST /guilds/:guild/subscriptions", () => {
 		const answer = await call(AddRoute, { body: invalid });
 
 		expect(answer).toEqual({ status: 400, body: { error: "invalid-body" } });
-		expect(prismaMock.guildSocialSubscription.create).not.toHaveBeenCalled();
+		expect(database.createSocialSubscription).not.toHaveBeenCalled();
 	});
 
 	it("leaves a connected account to the command that connects it", async () => {
@@ -513,7 +494,7 @@ describe("POST /guilds/:guild/subscriptions", () => {
 			status: 422,
 			body: { error: "provider-not-manageable" },
 		});
-		expect(prismaMock.guildSocialSubscription.create).not.toHaveBeenCalled();
+		expect(database.createSocialSubscription).not.toHaveBeenCalled();
 	});
 
 	it("refuses a channel of another guild", async () => {
@@ -525,7 +506,7 @@ describe("POST /guilds/:guild/subscriptions", () => {
 			status: 422,
 			body: { error: "channel-not-found" },
 		});
-		expect(prismaMock.guildSocialSubscription.create).not.toHaveBeenCalled();
+		expect(database.createSocialSubscription).not.toHaveBeenCalled();
 	});
 
 	it("refuses a channel the bot cannot post in", async () => {
@@ -551,18 +532,19 @@ describe("POST /guilds/:guild/subscriptions", () => {
 	});
 
 	it("counts only the provider being added against its limit", async () => {
-		prismaMock.guildSocialSubscription.count.mockResolvedValue(24);
+		database.countSocialSubscriptions.mockResolvedValue(24);
 
 		const answer = await call(AddRoute, { body });
 
 		expect(answer.status).toBe(201);
-		expect(prismaMock.guildSocialSubscription.count).toHaveBeenCalledWith({
-			where: { guildId: BigInt(GuildId), source: { provider: "Rss" } },
-		});
+		expect(database.countSocialSubscriptions).toHaveBeenCalledWith(
+			expect.anything(),
+			{ guildId: BigInt(GuildId), source: { provider: "Rss" } },
+		);
 	});
 
 	it("answers a conflict for a target the channel already follows", async () => {
-		prismaMock.guildSocialSubscription.findFirst.mockResolvedValue({});
+		database.fetchFirstSocialSubscription.mockResolvedValue({});
 
 		const answer = await call(AddRoute, { body });
 
@@ -570,7 +552,7 @@ describe("POST /guilds/:guild/subscriptions", () => {
 	});
 
 	it("names the limit once the guild follows as many of the provider as it may", async () => {
-		prismaMock.guildSocialSubscription.count.mockResolvedValue(25);
+		database.countSocialSubscriptions.mockResolvedValue(25);
 
 		const answer = await call(AddRoute, { body });
 
@@ -582,9 +564,7 @@ describe("DELETE /guilds/:guild/subscriptions/:channel/:source", () => {
 	const params = { channel: ChannelId, source: "5" };
 
 	it("removes the subscription and answers with what is left", async () => {
-		prismaMock.guildSocialSubscription.findUnique.mockResolvedValue(
-			makeSubscription(),
-		);
+		database.fetchSocialSubscription.mockResolvedValue(makeSubscription());
 
 		const answer = await call(RemoveRoute, { params });
 
@@ -595,24 +575,15 @@ describe("DELETE /guilds/:guild/subscriptions/:channel/:source", () => {
 				subscriptions: [],
 			},
 		});
-		expect(prismaMock.guildSocialSubscription.delete).toHaveBeenCalledWith(
-			expect.objectContaining({
-				where: {
-					guildId_channelId_sourceId: {
-						guildId: BigInt(GuildId),
-						channelId: BigInt(ChannelId),
-						sourceId: 5n,
-					},
-				},
-			}),
+		expect(database.deleteSocialSubscription).toHaveBeenCalledWith(
+			expect.anything(),
+			{ guildId: BigInt(GuildId), channelId: BigInt(ChannelId), sourceId: 5n },
 		);
 	});
 
 	it("still answers 200 when the list cannot be read after the removal", async () => {
-		prismaMock.guildSocialSubscription.findUnique.mockResolvedValue(
-			makeSubscription(),
-		);
-		prismaMock.guildSocialSubscription.findMany.mockRejectedValue(
+		database.fetchSocialSubscription.mockResolvedValue(makeSubscription());
+		database.fetchSocialSubscriptions.mockRejectedValue(
 			new Error("connection lost"),
 		);
 
@@ -631,11 +602,11 @@ describe("DELETE /guilds/:guild/subscriptions/:channel/:source", () => {
 			status: 404,
 			body: { error: "subscription-not-found" },
 		});
-		expect(prismaMock.guildSocialSubscription.delete).not.toHaveBeenCalled();
+		expect(database.deleteSocialSubscription).not.toHaveBeenCalled();
 	});
 
 	it("keeps the subscription of a connected account", async () => {
-		prismaMock.guildSocialSubscription.findUnique.mockResolvedValue(
+		database.fetchSocialSubscription.mockResolvedValue(
 			makeSubscription({
 				source: { ...makeSubscription().source, provider: "TikTok" },
 			}),
@@ -647,7 +618,7 @@ describe("DELETE /guilds/:guild/subscriptions/:channel/:source", () => {
 			status: 422,
 			body: { error: "provider-not-manageable" },
 		});
-		expect(prismaMock.guildSocialSubscription.delete).not.toHaveBeenCalled();
+		expect(database.deleteSocialSubscription).not.toHaveBeenCalled();
 	});
 
 	it("refuses a source that is not an id", async () => {
@@ -685,7 +656,7 @@ describe("POST /guilds/:guild/twitch", () => {
 	};
 
 	it("follows the streamer through EventSub and answers with the new subscription", async () => {
-		prismaMock.guildSubscription.findMany
+		database.fetchGuildSubscriptions
 			.mockResolvedValueOnce([])
 			.mockResolvedValue([liveRow()]);
 
@@ -704,11 +675,11 @@ describe("POST /guilds/:guild/twitch", () => {
 		});
 		expect(fetchUsers).toHaveBeenCalledWith({ logins: ["coolstreamer"] });
 		expect(addEventSubscription).toHaveBeenCalledOnce();
-		expect(prismaMock.guildSubscription.create).toHaveBeenCalledOnce();
+		expect(database.createGuildSubscription).toHaveBeenCalledOnce();
 	});
 
 	it("joins the streamer's existing subscription without asking Twitch again", async () => {
-		prismaMock.twitchSubscription.findFirst.mockResolvedValue(
+		database.fetchTwitchSubscription.mockResolvedValue(
 			liveRow().twitchSubscription,
 		);
 
@@ -719,7 +690,7 @@ describe("POST /guilds/:guild/twitch", () => {
 	});
 
 	it("refuses a sixteenth Twitch live notification, before asking Twitch", async () => {
-		prismaMock.guildSubscription.count.mockResolvedValue(15);
+		database.countGuildSubscriptions.mockResolvedValue(15);
 
 		const answer = await call(TwitchAddRoute, { body });
 
@@ -730,22 +701,22 @@ describe("POST /guilds/:guild/twitch", () => {
 
 	// The first count lets it through; another add takes the last place before the insert.
 	it("refuses when a parallel add took the last place, joining an existing streamer", async () => {
-		prismaMock.twitchSubscription.findFirst.mockResolvedValue(
+		database.fetchTwitchSubscription.mockResolvedValue(
 			liveRow().twitchSubscription,
 		);
-		prismaMock.guildSubscription.count
+		database.countGuildSubscriptions
 			.mockResolvedValueOnce(14)
 			.mockResolvedValueOnce(15);
 
 		const answer = await call(TwitchAddRoute, { body });
 
 		expect(answer).toEqual({ status: 422, body: { error: "limit-reached" } });
-		expect(prismaMock.guildSubscription.create).not.toHaveBeenCalled();
-		expect(prismaMock.$queryRaw).toHaveBeenCalled();
+		expect(database.createGuildSubscription).not.toHaveBeenCalled();
+		expect(database.lockGuild).toHaveBeenCalled();
 	});
 
 	it("removes the EventSub subscription it made when a parallel add took the last place", async () => {
-		prismaMock.guildSubscription.count
+		database.countGuildSubscriptions
 			.mockResolvedValueOnce(14)
 			.mockResolvedValueOnce(15);
 
@@ -754,7 +725,7 @@ describe("POST /guilds/:guild/twitch", () => {
 		expect(answer).toEqual({ status: 422, body: { error: "limit-reached" } });
 		expect(addEventSubscription).toHaveBeenCalledOnce();
 		expect(removeEventSubscription).toHaveBeenCalledWith("eventsub-1");
-		expect(prismaMock.guildSubscription.create).not.toHaveBeenCalled();
+		expect(database.createGuildSubscription).not.toHaveBeenCalled();
 	});
 
 	it("allows more Twitch live notifications to a guild Ring raised", async () => {
@@ -764,7 +735,7 @@ describe("POST /guilds/:guild/twitch", () => {
 			"fetch",
 			vi.fn(async () => Response.json({ maximumTwitchSubscriptions: 25 })),
 		);
-		prismaMock.guildSubscription.count.mockResolvedValue(15);
+		database.countGuildSubscriptions.mockResolvedValue(15);
 
 		const answer = await call(TwitchAddRoute, { body });
 
@@ -781,7 +752,7 @@ describe("POST /guilds/:guild/twitch", () => {
 			status: 422,
 			body: { error: "message-required" },
 		});
-		expect(prismaMock.guildSubscription.create).not.toHaveBeenCalled();
+		expect(database.createGuildSubscription).not.toHaveBeenCalled();
 	});
 
 	// The member would otherwise be told to check a spelling that is right.
@@ -791,7 +762,7 @@ describe("POST /guilds/:guild/twitch", () => {
 		const answer = await call(TwitchAddRoute, { body });
 
 		expect(answer).toEqual({ status: 422, body: { error: "twitch-failed" } });
-		expect(prismaMock.guildSubscription.create).not.toHaveBeenCalled();
+		expect(database.createGuildSubscription).not.toHaveBeenCalled();
 	});
 
 	it("says Twitch has no such streamer", async () => {
@@ -806,7 +777,7 @@ describe("POST /guilds/:guild/twitch", () => {
 	});
 
 	it("answers a conflict for a streamer the channel already follows for that event", async () => {
-		prismaMock.guildSubscription.findMany.mockResolvedValue([liveRow()]);
+		database.fetchGuildSubscriptions.mockResolvedValue([liveRow()]);
 
 		const answer = await call(TwitchAddRoute, { body });
 
@@ -838,7 +809,7 @@ describe("POST /guilds/:guild/twitch", () => {
 	// Joining a streamer another channel follows asks nothing of EventSub.
 	it("still joins a followed streamer when the bot has no EventSub credentials", async () => {
 		vi.mocked(areTwitchEventSubCredentialsSet).mockReturnValue(false);
-		prismaMock.twitchSubscription.findFirst.mockResolvedValue(
+		database.fetchTwitchSubscription.mockResolvedValue(
 			liveRow().twitchSubscription,
 		);
 
@@ -883,8 +854,8 @@ describe("DELETE /guilds/:guild/twitch/:channel/:subscription", () => {
 	const params = { channel: ChannelId, subscription: "7" };
 
 	it("removes the channel's row, and the EventSub subscription nobody else uses", async () => {
-		prismaMock.guildSubscription.findUnique.mockResolvedValue(liveRow());
-		prismaMock.twitchSubscription.findFirst.mockResolvedValue({
+		database.fetchGuildSubscription.mockResolvedValue(liveRow());
+		database.fetchTwitchSubscription.mockResolvedValue({
 			...liveRow().twitchSubscription,
 			guildSubscription: [],
 		});
@@ -902,13 +873,13 @@ describe("DELETE /guilds/:guild/twitch/:channel/:subscription", () => {
 				twitch: [],
 			},
 		});
-		expect(prismaMock.guildSubscription.delete).toHaveBeenCalledOnce();
+		expect(database.deleteGuildSubscription).toHaveBeenCalledOnce();
 		expect(removeEventSubscription).toHaveBeenCalledWith("eventsub-1");
 	});
 
 	it("keeps the EventSub subscription another channel still uses", async () => {
-		prismaMock.guildSubscription.findUnique.mockResolvedValue(liveRow());
-		prismaMock.twitchSubscription.findFirst.mockResolvedValue({
+		database.fetchGuildSubscription.mockResolvedValue(liveRow());
+		database.fetchTwitchSubscription.mockResolvedValue({
 			...liveRow().twitchSubscription,
 			guildSubscription: [liveRow({ channelId: 9n })],
 		});
@@ -919,8 +890,8 @@ describe("DELETE /guilds/:guild/twitch/:channel/:subscription", () => {
 	});
 
 	it("still answers 200 when Twitch fails the cleanup after the removal", async () => {
-		prismaMock.guildSubscription.findUnique.mockResolvedValue(liveRow());
-		prismaMock.twitchSubscription.findFirst.mockResolvedValue({
+		database.fetchGuildSubscription.mockResolvedValue(liveRow());
+		database.fetchTwitchSubscription.mockResolvedValue({
 			...liveRow().twitchSubscription,
 			guildSubscription: [],
 		});
@@ -940,7 +911,7 @@ describe("DELETE /guilds/:guild/twitch/:channel/:subscription", () => {
 			status: 404,
 			body: { error: "subscription-not-found" },
 		});
-		expect(prismaMock.guildSubscription.delete).not.toHaveBeenCalled();
+		expect(database.deleteGuildSubscription).not.toHaveBeenCalled();
 	});
 
 	it("refuses a subscription that is not an id", async () => {
@@ -965,8 +936,9 @@ function allowSecondChannel() {
 	]);
 }
 
-/** What Prisma throws for a unique key that is taken, or a row that is gone. */
-const prismaError = (code: string) => Object.assign(new Error(code), { code });
+/** What the database throws for a unique key that is taken, or a row that is gone. */
+const databaseError = (code: string) =>
+	Object.assign(new Error(code), { code });
 
 describe("PATCH /guilds/:guild/subscriptions/:channel/:source", () => {
 	const params = { channel: ChannelId, source: "5" };
@@ -977,8 +949,8 @@ describe("PATCH /guilds/:guild/subscriptions/:channel/:source", () => {
 			filters: { keywords: ["release"] },
 			deliveryError: "MissingPermissions",
 		});
-		prismaMock.guildSocialSubscription.findUnique.mockResolvedValue(previous);
-		prismaMock.guildSocialSubscription.update.mockResolvedValue({
+		database.fetchSocialSubscription.mockResolvedValue(previous);
+		database.updateSocialSubscription.mockResolvedValue({
 			...previous,
 			channelId: BigInt(OtherChannelId),
 			deliveryError: null,
@@ -997,18 +969,18 @@ describe("PATCH /guilds/:guild/subscriptions/:channel/:source", () => {
 				subscriptions: [],
 			},
 		});
-		expect(prismaMock.guildSocialSubscription.update).toHaveBeenCalledWith(
-			expect.objectContaining({
-				data: { channelId: BigInt(OtherChannelId), deliveryError: null },
-			}),
+		expect(database.updateSocialSubscription).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.anything(),
+			{ channelId: BigInt(OtherChannelId), deliveryError: null },
 		);
 	});
 
 	it("changes the message without checking the channel again", async () => {
-		prismaMock.guildSocialSubscription.findUnique.mockResolvedValue(
+		database.fetchSocialSubscription.mockResolvedValue(
 			makeSubscription({ message: "Old" }),
 		);
-		prismaMock.guildSocialSubscription.update.mockResolvedValue(
+		database.updateSocialSubscription.mockResolvedValue(
 			makeSubscription({ message: "New post!" }),
 		);
 
@@ -1024,24 +996,26 @@ describe("PATCH /guilds/:guild/subscriptions/:channel/:source", () => {
 				subscription: { message: "New post!" },
 			},
 		});
-		expect(prismaMock.guildSocialSubscription.update).toHaveBeenCalledWith(
-			expect.objectContaining({ data: { message: "New post!" } }),
+		expect(database.updateSocialSubscription).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.anything(),
+			{ message: "New post!" },
 		);
 		expect(apiMock.guilds.getChannels).not.toHaveBeenCalled();
 	});
 
 	it("removes the message when it is sent empty", async () => {
-		prismaMock.guildSocialSubscription.findUnique.mockResolvedValue(
+		database.fetchSocialSubscription.mockResolvedValue(
 			makeSubscription({ message: "Old" }),
 		);
-		prismaMock.guildSocialSubscription.update.mockResolvedValue(
-			makeSubscription(),
-		);
+		database.updateSocialSubscription.mockResolvedValue(makeSubscription());
 
 		await call(EditRoute, { params, body: { message: "" } });
 
-		expect(prismaMock.guildSocialSubscription.update).toHaveBeenCalledWith(
-			expect.objectContaining({ data: { message: null } }),
+		expect(database.updateSocialSubscription).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.anything(),
+			{ message: null },
 		);
 	});
 
@@ -1052,9 +1026,7 @@ describe("PATCH /guilds/:guild/subscriptions/:channel/:source", () => {
 	});
 
 	it("refuses to move the subscription to a channel of another guild", async () => {
-		prismaMock.guildSocialSubscription.findUnique.mockResolvedValue(
-			makeSubscription(),
-		);
+		database.fetchSocialSubscription.mockResolvedValue(makeSubscription());
 
 		const answer = await call(EditRoute, {
 			params,
@@ -1065,16 +1037,14 @@ describe("PATCH /guilds/:guild/subscriptions/:channel/:source", () => {
 			status: 422,
 			body: { error: "channel-not-found" },
 		});
-		expect(prismaMock.guildSocialSubscription.update).not.toHaveBeenCalled();
+		expect(database.updateSocialSubscription).not.toHaveBeenCalled();
 	});
 
 	it("answers a conflict when the new channel already follows the source", async () => {
 		allowSecondChannel();
-		prismaMock.guildSocialSubscription.findUnique.mockResolvedValue(
-			makeSubscription(),
-		);
-		prismaMock.guildSocialSubscription.update.mockRejectedValue(
-			prismaError("P2002"),
+		database.fetchSocialSubscription.mockResolvedValue(makeSubscription());
+		database.updateSocialSubscription.mockRejectedValue(
+			databaseError("unique-violation"),
 		);
 
 		const answer = await call(EditRoute, {
@@ -1086,11 +1056,9 @@ describe("PATCH /guilds/:guild/subscriptions/:channel/:source", () => {
 	});
 
 	it("answers 404 when the subscription went away before the write", async () => {
-		prismaMock.guildSocialSubscription.findUnique.mockResolvedValue(
-			makeSubscription(),
-		);
-		prismaMock.guildSocialSubscription.update.mockRejectedValue(
-			prismaError("P2025"),
+		database.fetchSocialSubscription.mockResolvedValue(makeSubscription());
+		database.updateSocialSubscription.mockRejectedValue(
+			databaseError("record-not-found"),
 		);
 
 		const answer = await call(EditRoute, { params, body: { message: "Hi" } });
@@ -1102,7 +1070,7 @@ describe("PATCH /guilds/:guild/subscriptions/:channel/:source", () => {
 	});
 
 	it("keeps the subscription of a connected account", async () => {
-		prismaMock.guildSocialSubscription.findUnique.mockResolvedValue(
+		database.fetchSocialSubscription.mockResolvedValue(
 			makeSubscription({
 				source: { ...makeSubscription().source, provider: "TikTok" },
 			}),
@@ -1131,8 +1099,8 @@ describe("PATCH /guilds/:guild/twitch/:channel/:subscription", () => {
 
 	it("moves the notification and changes its message", async () => {
 		allowSecondChannel();
-		prismaMock.guildSubscription.findUnique.mockResolvedValue(liveRow());
-		prismaMock.guildSubscription.update.mockResolvedValue(
+		database.fetchGuildSubscription.mockResolvedValue(liveRow());
+		database.updateGuildSubscription.mockResolvedValue(
 			liveRow({ channelId: BigInt(OtherChannelId), message: "Live now!" }),
 		);
 
@@ -1154,20 +1122,19 @@ describe("PATCH /guilds/:guild/twitch/:channel/:subscription", () => {
 				twitch: [],
 			},
 		});
-		expect(prismaMock.guildSubscription.update).toHaveBeenCalledWith({
-			where: {
-				guildId_channelId_subscriptionId: {
-					guildId: BigInt(GuildId),
-					channelId: BigInt(ChannelId),
-					subscriptionId: 7n,
-				},
+		expect(database.updateGuildSubscription).toHaveBeenCalledWith(
+			expect.anything(),
+			{
+				guildId: BigInt(GuildId),
+				channelId: BigInt(ChannelId),
+				subscriptionId: 7n,
 			},
-			data: { channelId: BigInt(OtherChannelId), message: "Live now!" },
-		});
+			{ channelId: BigInt(OtherChannelId), message: "Live now!" },
+		);
 	});
 
 	it("keeps the message of an end-of-stream notification", async () => {
-		prismaMock.guildSubscription.findUnique.mockResolvedValue(
+		database.fetchGuildSubscription.mockResolvedValue(
 			liveRow({
 				message: "Thanks for watching",
 				twitchSubscription: {
@@ -1186,13 +1153,15 @@ describe("PATCH /guilds/:guild/twitch/:channel/:subscription", () => {
 			status: 422,
 			body: { error: "message-required" },
 		});
-		expect(prismaMock.guildSubscription.update).not.toHaveBeenCalled();
+		expect(database.updateGuildSubscription).not.toHaveBeenCalled();
 	});
 
 	it("answers a conflict when the new channel already has the notification", async () => {
 		allowSecondChannel();
-		prismaMock.guildSubscription.findUnique.mockResolvedValue(liveRow());
-		prismaMock.guildSubscription.update.mockRejectedValue(prismaError("P2002"));
+		database.fetchGuildSubscription.mockResolvedValue(liveRow());
+		database.updateGuildSubscription.mockRejectedValue(
+			databaseError("unique-violation"),
+		);
 
 		const answer = await call(TwitchEditRoute, {
 			params,

@@ -1,4 +1,5 @@
 import type { ApiRequest, ApiResponse } from "@wolfstar/plugin-api";
+import { fetchGuildSubscription } from "#lib/database";
 import { parseSourceId } from "#social/subscriptions";
 import {
 	deleteSubscription,
@@ -29,15 +30,10 @@ export class UserRoute extends Route {
 		}
 
 		const found = await Result.fromAsync(() =>
-			this.container.prisma.guildSubscription.findUnique({
-				where: {
-					guildId_channelId_subscriptionId: {
-						guildId: guild.guildId,
-						channelId,
-						subscriptionId,
-					},
-				},
-				include: { twitchSubscription: true },
+			fetchGuildSubscription(this.container.prisma.orm, {
+				guildId: guild.guildId,
+				channelId,
+				subscriptionId,
 			}),
 		);
 		if (found.isErr()) {

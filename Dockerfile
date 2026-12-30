@@ -53,7 +53,6 @@ ENV NODE_ENV="development"
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm install --frozen-lockfile
 
-COPY prisma/ prisma/
 COPY prisma.config.ts prisma.config.ts
 COPY scripts/ scripts/
 COPY src/ src/
@@ -88,11 +87,12 @@ COPY --from=deps /usr/src/app ./
 COPY --chown=node:node --from=builder /usr/src/app/dist dist
 COPY --chown=node:node --from=builder /usr/src/app/src/.env src/.env
 
-# The schema and the Prisma CLI ship with the image so the platform can apply the schema
-# before each deployment: `node_modules/.bin/prisma db push`. Copied after the install,
-# which does not read them, so a schema change keeps the install layer cached.
-COPY --chown=node:node prisma/ prisma/
+# The data contract and the Prisma CLI ship with the image so the platform can apply the schema
+# before each deployment: `node_modules/.bin/prisma db update --no-advance-ref`. Copied after the
+# install, which does not read them, so a schema change keeps the install layer cached.
+COPY --chown=node:node src/contract.prisma src/contract.prisma
 COPY --chown=node:node prisma.config.ts prisma.config.ts
+COPY --chown=node:node --from=builder /usr/src/app/src/generated src/generated
 
 USER node
 

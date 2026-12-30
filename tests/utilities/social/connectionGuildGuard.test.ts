@@ -3,6 +3,12 @@ import { addSocialSubscription } from "#social/subscriptions";
 import { ok } from "@sapphire/result";
 import { container } from "@wolfstar/http-framework";
 import { expect, it, vi } from "vitest";
+import { database } from "../../helpers/database.ts";
+
+vi.mock(
+	"#lib/database/social/storage",
+	async () => (await import("../../helpers/database.ts")).socialStorage,
+);
 const provider = vi.hoisted(() => ({
 	name: "Instagram",
 	supportedFilters: new Set(),
@@ -18,9 +24,8 @@ it("blocks subscriptions to credentials owned by another guild before reading me
 	provider.validateTarget.mockResolvedValue(
 		ok({ target: "2:42", displayName: "Other guild" }),
 	);
-	container.prisma = {
-		guildSocialSubscription: { count: vi.fn().mockResolvedValue(0) },
-	} as never;
+	container.prisma = { orm: {} } as never;
+	database.countSocialSubscriptions.mockResolvedValue(0);
 	const result = await addSocialSubscription({
 		guildId: 1n,
 		channelId: 3n,

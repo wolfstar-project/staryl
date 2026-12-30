@@ -1,30 +1,13 @@
-import { PrismaClient } from "#generated/prisma";
-import { PrismaPg } from "@prisma/adapter-pg";
+import type { Database } from "#lib/database";
+import { createDatabase } from "#lib/database";
 import { envParseString } from "@wolfstar/env-utilities";
 import { container } from "@wolfstar/http-framework";
 
 // No default: a missing URL stops the boot instead of reaching for a database that is not there.
-const adapter = new PrismaPg({
-	connectionString: envParseString("DATABASE_URL"),
-});
-const prisma = new PrismaClient({ adapter });
-container.prisma = prisma;
-
-export type {
-	GuildSocialSubscription,
-	GuildSubscription,
-	Prisma,
-	SocialDeliveryError,
-	SocialFailure,
-	SocialProviderName,
-	SocialSource,
-	SocialConnection,
-	TwitchSubscription,
-	TwitchSubscriptionType,
-} from "#generated/prisma";
+container.prisma = createDatabase(envParseString("DATABASE_URL"));
 
 declare module "@sapphire/pieces" {
 	interface Container {
-		prisma: PrismaClient;
+		prisma: Database;
 	}
 }

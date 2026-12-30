@@ -1,4 +1,4 @@
-import type { SocialProviderName } from "#generated/prisma";
+import type { SocialProviderName } from "#lib/database";
 import type { SocialFilterName } from "#social/filters";
 import type { SlashCommandSubcommandBuilder } from "@discordjs/builders";
 import type { Command } from "@wolfstar/http-framework";

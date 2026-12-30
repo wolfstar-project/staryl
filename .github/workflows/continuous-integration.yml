@@ -57,7 +57,7 @@ jobs:
       - name: 📦 Install dependencies (root only, no scripts)
         run: pnpm install --filter . --ignore-scripts
 
-      - name: 🔼 Generate Prisma Client
+      - name: 🔼 Generate Prisma contract
         run: pnpm prisma:generate
 
       - name: 🏗️ Build project
@@ -66,6 +66,18 @@ jobs:
   test:
     name: 🧪 Test project
     runs-on: ubuntu-26.04-arm
+
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: staryl_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
 
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -80,8 +92,15 @@ jobs:
       - name: 📦 Install dependencies (root only, no scripts)
         run: pnpm install --filter . --ignore-scripts
 
-      - name: 🔼 Generate Prisma Client
+      - name: 🔼 Generate Prisma contract
         run: pnpm prisma:generate
 
+      - name: 🗄️ Apply the schema to the test database
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/staryl_test
+        run: pnpm exec prisma db update --no-advance-ref
+
       - name: 🧪 Run tests
+        env:
+          DATABASE_TEST_URL: postgresql://postgres:postgres@localhost:5432/staryl_test
         run: pnpm test

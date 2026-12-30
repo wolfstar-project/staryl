@@ -1,4 +1,4 @@
-import type { SocialProviderName } from "#generated/prisma";
+import type { SocialProviderName } from "#lib/database";
 import type { SocialAddOptions } from "#social/subscriptions";
 import type { TwitchEvent } from "#utils/subscriptionProviders";
 import type { SlashCommandSubcommandBuilder } from "@discordjs/builders";

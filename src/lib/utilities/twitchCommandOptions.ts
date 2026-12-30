@@ -1,6 +1,6 @@
 import type { TwitchEvent } from "#utils/subscriptionProviders";
 import type { APIChannel } from "discord-api-types/v10";
-import { TwitchSubscriptionType } from "#generated/prisma";
+import { TwitchSubscriptionType } from "#lib/database";
 import { SlashCommandStringOption } from "@discordjs/builders";
 import {
 	applyLocalizedBuilder,

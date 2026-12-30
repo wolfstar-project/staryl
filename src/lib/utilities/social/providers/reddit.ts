@@ -5,7 +5,7 @@ import type {
 } from "#social/provider";
 import type { Result } from "@sapphire/result";
 import { SocialColors } from "#common/constants";
-import { SocialProviderName } from "#generated/prisma";
+import { SocialProviderName } from "#lib/database";
 import { sendRequest, toHttpFailure } from "#social/http";
 import {
 	createSocialCard,

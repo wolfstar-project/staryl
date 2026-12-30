@@ -2,7 +2,7 @@ import type { SettingsMenuContext } from "#utils/settingsMenu";
 import type { ModalSubmitInteraction } from "@wolfstar/http-framework";
 import type { AnyNamespace, TFunction } from "@wolfstar/plugin-i18next";
 import type { APIModalSubmissionComponent } from "discord-api-types/v10";
-import { TwitchSubscriptionType } from "#generated/prisma";
+import { TwitchSubscriptionType } from "#lib/database";
 import {
 	addSubscription,
 	DeliveryErrorKeys,

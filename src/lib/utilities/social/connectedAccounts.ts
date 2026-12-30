@@ -1,8 +1,8 @@
 import type {
 	SocialProviderName,
 	SocialConnection,
-	Prisma,
-} from "#lib/setup/prisma";
+	InputJsonValue,
+} from "#lib/database";
 import type { SocialFilters } from "#social/filters";
 import type { ProviderFailure, SocialItem } from "#social/provider";
 import type { Result } from "@sapphire/result";
@@ -12,6 +12,18 @@ import {
 	randomBytes,
 	createHash,
 } from "node:crypto";
+import {
+	claimSocialConnectionRefresh,
+	consumeOAuthState,
+	createOAuthState,
+	deleteExpiredOAuthStates,
+	fetchFirstSocialSubscription,
+	fetchOAuthState,
+	fetchSocialConnection,
+	saveSocialConnection,
+	updateSocialConnections,
+	updateSocialSources,
+} from "#lib/database";
 import { DefaultSocialFilters, parseSocialFilters } from "#social/filters";
 import { api } from "#utils/discordApi";
 import { err, ok, Result as Results } from "@sapphire/result";
@@ -107,20 +119,16 @@ export async function beginSocialConnection(
 	if (!(await canManageSocialGuild(String(guildId), userId)))
 		return err("Denied");
 	const state = randomBytes(32).toString("hex");
-	await container.prisma.socialOAuthState.deleteMany({
-		where: { expiresAt: { lt: new Date() } },
-	});
-	await container.prisma.socialOAuthState.create({
-		data: {
-			id: hashState(state),
-			provider: client.name,
-			guildId,
-			channelId,
-			userId,
-			filters: cast<Prisma.InputJsonValue>(filters),
-			message,
-			expiresAt: new Date(Date.now() + 600_000),
-		},
+	await deleteExpiredOAuthStates(container.prisma.orm, new Date());
+	await createOAuthState(container.prisma.orm, {
+		id: hashState(state),
+		provider: client.name,
+		guildId,
+		channelId,
+		userId,
+		filters: cast<InputJsonValue>(filters),
+		message,
+		expiresAt: new Date(Date.now() + 600_000),
 	});
 	return ok(client.authorize(state));
 }
@@ -131,9 +139,7 @@ export async function finishSocialConnection(
 	code: string,
 ) {
 	if (!client.configured || !/^[a-f\d]{64}$/i.test(state)) return false;
-	const pending = await container.prisma.socialOAuthState.findUnique({
-		where: { id: hashState(state) },
-	});
+	const pending = await fetchOAuthState(container.prisma.orm, hashState(state));
 	if (
 		!pending ||
 		pending.provider !== client.name ||
@@ -142,10 +148,12 @@ export async function finishSocialConnection(
 		return false;
 	if (!(await canManageSocialGuild(String(pending.guildId), pending.userId)))
 		return false;
-	const consumed = await container.prisma.socialOAuthState.deleteMany({
-		where: { id: pending.id, expiresAt: { gt: new Date() } },
-	});
-	if (consumed.count !== 1) return false;
+	const consumed = await consumeOAuthState(
+		container.prisma.orm,
+		pending.id,
+		new Date(),
+	);
+	if (consumed !== 1) return false;
 	const grant = await client.exchange(code);
 	if (grant.isErr()) return false;
 	const token = grant.unwrap();
@@ -157,18 +165,16 @@ export async function finishSocialConnection(
 		expiresAt: new Date(token.expiresAt),
 		refreshingUntil: null,
 	};
-	await container.prisma.socialConnection.upsert({
-		where: { provider_target: { provider: client.name, target } },
-		create: { provider: client.name, target, ...data },
-		update: data,
-	});
+	await saveSocialConnection(
+		container.prisma.orm,
+		{ provider: client.name, target },
+		data,
+	);
 
-	const existing = await container.prisma.guildSocialSubscription.findFirst({
-		where: {
-			guildId: pending.guildId,
-			channelId: pending.channelId,
-			source: { provider: client.name, target },
-		},
+	const existing = await fetchFirstSocialSubscription(container.prisma.orm, {
+		guildId: pending.guildId,
+		channelId: pending.channelId,
+		source: { provider: client.name, target },
 	});
 	if (!existing) {
 		const { addSocialSubscription } = await import("#social/subscriptions");
@@ -184,10 +190,11 @@ export async function finishSocialConnection(
 			return false;
 	}
 
-	await container.prisma.socialSource.updateMany({
-		where: { provider: client.name, target },
-		data: { checkRequested: true },
-	});
+	await updateSocialSources(
+		container.prisma.orm,
+		{ provider: client.name, target },
+		{ checkRequested: true },
+	);
 	return true;
 }
 
@@ -195,8 +202,9 @@ export async function readConnectedMedia(
 	client: ConnectedAccountApi,
 	target: string,
 ) {
-	const connection = await container.prisma.socialConnection.findUnique({
-		where: { provider_target: { provider: client.name, target } },
+	const connection = await fetchSocialConnection(container.prisma.orm, {
+		provider: client.name,
+		target,
 	});
 	if (!connection) return err<ProviderFailure>({ _tag: "AuthFailed" });
 
@@ -229,35 +237,35 @@ async function refreshConnection(
 		credentials: connection.credentials,
 	};
 	const lease = new Date(Date.now() + 60_000);
-	const claimed = await container.prisma.socialConnection.updateMany({
-		where: {
-			...where,
-			OR: [{ refreshingUntil: null }, { refreshingUntil: { lt: new Date() } }],
-		},
-		data: { refreshingUntil: lease },
-	});
-	if (claimed.count !== 1)
-		return err({ _tag: "RateLimited", retryAfterMs: 60_000 });
+	const claimed = await claimSocialConnectionRefresh(
+		container.prisma.orm,
+		where,
+		lease,
+		new Date(),
+	);
+	if (claimed !== 1) return err({ _tag: "RateLimited", retryAfterMs: 60_000 });
 	try {
 		const refreshed = await client.refresh(token);
 		if (refreshed.isErr()) return refreshed;
 		const next = refreshed.unwrap();
-		const saved = await container.prisma.socialConnection.updateMany({
-			where: { ...where, refreshingUntil: lease },
-			data: {
+		const saved = await updateSocialConnections(
+			container.prisma.orm,
+			{ ...where, refreshingUntil: lease },
+			{
 				credentials: sealSocialToken(next, process.env.SOCIAL_TOKEN_KEY!),
 				expiresAt: new Date(next.expiresAt),
 			},
-		});
-		return saved.count === 1 ? ok(next) : err({ _tag: "AuthFailed" });
+		);
+		return saved === 1 ? ok(next) : err({ _tag: "AuthFailed" });
 	} finally {
-		await container.prisma.socialConnection.updateMany({
-			where: {
+		await updateSocialConnections(
+			container.prisma.orm,
+			{
 				provider: connection.provider,
 				target: connection.target,
 				refreshingUntil: lease,
 			},
-			data: { refreshingUntil: null },
-		});
+			{ refreshingUntil: null },
+		);
 	}
 }

@@ -3,6 +3,16 @@ import { addSocialSubscription } from "#social/subscriptions";
 import { ok } from "@sapphire/result";
 import { container } from "@wolfstar/http-framework";
 import { expect, it, vi } from "vitest";
+import { database } from "../../helpers/database.ts";
+
+vi.mock(
+	"#lib/database/guild/storage",
+	async () => (await import("../../helpers/database.ts")).guildStorage,
+);
+vi.mock(
+	"#lib/database/social/storage",
+	async () => (await import("../../helpers/database.ts")).socialStorage,
+);
 const provider = vi.hoisted(() => ({
 	name: "X",
 	checkIntervalMs: 1000,
@@ -21,33 +31,26 @@ it.each([
 ])(
 	"enforces two distinct accounts inside the transaction: %s",
 	async (target, allowed) => {
+		vi.clearAllMocks();
 		provider.validateTarget.mockResolvedValue(
 			ok({ target, displayName: target }),
 		);
 		provider.fetchLatest.mockResolvedValue(
 			ok({ _tag: "Items", items: [], state: null }),
 		);
-		const create = vi.fn().mockResolvedValue({});
-		const tx = {
-			$queryRaw: vi.fn(),
-			guildSocialSubscription: {
-				findMany: vi
-					.fn()
-					.mockResolvedValue([
-						{ source: { provider: "X", target: "first-account" } },
-						{ source: { provider: "X", target: "second-account" } },
-					]),
-				create,
-			},
-		};
 		container.prisma = {
-			guildSocialSubscription: {
-				count: vi.fn().mockResolvedValue(2),
-				findFirst: vi.fn().mockResolvedValue(null),
-				findMany: vi.fn().mockResolvedValue([]),
-			},
-			$transaction: vi.fn((callback) => callback(tx)),
+			orm: {},
+			transaction: vi.fn((callback) => callback({ orm: {} })),
 		} as never;
+		database.countSocialSubscriptions.mockResolvedValue(2);
+		database.fetchFirstSocialSubscription.mockResolvedValue(null);
+		// Nothing outside the transaction; two accounts once it holds the lock.
+		database.fetchSocialSubscriptions
+			.mockResolvedValueOnce([])
+			.mockResolvedValue([
+				{ source: { provider: "X", target: "first-account" } },
+				{ source: { provider: "X", target: "second-account" } },
+			]);
 		const result = await addSocialSubscription({
 			guildId: 1n,
 			channelId: 2n,
@@ -57,7 +60,9 @@ it.each([
 			filters: DefaultSocialFilters,
 		});
 		expect(result.isOk()).toBe(allowed);
-		expect(create).toHaveBeenCalledTimes(allowed ? 1 : 0);
+		expect(database.createSocialSubscription).toHaveBeenCalledTimes(
+			allowed ? 1 : 0,
+		);
 		if (!allowed)
 			expect(result.unwrapErr()).toBe("commands/social:addXLimitReached");
 	},
@@ -65,17 +70,12 @@ it.each([
 
 it("rejects a third X account before spending any paid API reads", async () => {
 	vi.clearAllMocks();
-	container.prisma = {
-		guildSocialSubscription: {
-			count: vi.fn().mockResolvedValue(2),
-			findMany: vi
-				.fn()
-				.mockResolvedValue([
-					{ source: { target: "1", displayName: "@one" } },
-					{ source: { target: "2", displayName: "@two" } },
-				]),
-		},
-	} as never;
+	container.prisma = { orm: {} } as never;
+	database.countSocialSubscriptions.mockResolvedValue(2);
+	database.fetchSocialSubscriptions.mockResolvedValue([
+		{ source: { target: "1", displayName: "@one" } },
+		{ source: { target: "2", displayName: "@two" } },
+	]);
 	const result = await addSocialSubscription({
 		guildId: 1n,
 		channelId: 2n,
@@ -90,17 +90,12 @@ it("rejects a third X account before spending any paid API reads", async () => {
 });
 it("resolves a reused handle instead of following its previous owner", async () => {
 	vi.clearAllMocks();
-	container.prisma = {
-		guildSocialSubscription: {
-			count: vi.fn().mockResolvedValue(2),
-			findMany: vi
-				.fn()
-				.mockResolvedValue([
-					{ source: { target: "1", displayName: "@reused" } },
-					{ source: { target: "2", displayName: "@two" } },
-				]),
-		},
-	} as never;
+	container.prisma = { orm: {} } as never;
+	database.countSocialSubscriptions.mockResolvedValue(2);
+	database.fetchSocialSubscriptions.mockResolvedValue([
+		{ source: { target: "1", displayName: "@reused" } },
+		{ source: { target: "2", displayName: "@two" } },
+	]);
 	provider.validateTarget.mockResolvedValue(
 		ok({ target: "3", displayName: "@reused" }),
 	);

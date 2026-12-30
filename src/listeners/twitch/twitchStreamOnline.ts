@@ -1,6 +1,7 @@
-// oxlint-disable no-await-in-loop -- sequential per-guild processing is intentional
 import type { TwitchEventSubOnlineEvent } from "@wolfstar/twitch-helpers";
 import { setTimeout as sleep } from "node:timers/promises";
+// oxlint-disable no-await-in-loop -- sequential per-guild processing is intentional
+import { fetchTwitchSubscription } from "#lib/database";
 import { streamNotificationDrip } from "#twitch";
 import { sendOnlineNotification } from "#twitch/notifications";
 import { getStreamerById } from "#twitch/subscriptions";
@@ -24,18 +25,13 @@ export class UserListener extends Listener {
 			`[twitch-stream-online] Received event for ${data.broadcaster_user_login} (${data.broadcaster_user_id}), started at ${data.started_at}`,
 		);
 
-		const twitchSubscription =
-			await this.container.prisma.twitchSubscription.findFirst({
-				where: {
-					streamerId: data.broadcaster_user_id,
-					subscriptionType: "StreamOnline",
-				},
-				include: {
-					guildSubscription: {
-						include: { guild: { select: { notificationsEnabled: true } } },
-					},
-				},
-			});
+		const twitchSubscription = await fetchTwitchSubscription(
+			this.container.prisma.orm,
+			{
+				streamerId: data.broadcaster_user_id,
+				subscriptionType: "StreamOnline",
+			},
+		);
 
 		if (!twitchSubscription) {
 			this.container.logger.debug(

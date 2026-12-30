@@ -1,4 +1,4 @@
-import type { SocialProviderName } from "#generated/prisma";
+import type { SocialProviderName } from "#lib/database";
 import type { GuildSocialSubscriptionWithSource } from "#social/subscriptions";
 import type { AnyNamespace, TFunction } from "@wolfstar/plugin-i18next";
 import { getActiveFilters, parseSocialFilters } from "#social/filters";
