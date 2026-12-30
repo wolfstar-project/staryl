@@ -62,14 +62,11 @@
 
 - **HTTP Framework**: Built on `@wolfstar/http-framework`, handling Discord
   interactions via HTTP endpoints instead of WebSocket gateway
-- **Automatic Plugin Registration**: `@wolfstar/plugin-api`,
-  `@wolfstar/plugin-i18next`, `@wolfstar/plugin-subcommands-advanced`, and
-  `@wolfstar/plugin-logger` no longer need a side-effect
-  `import "@wolfstar/plugin-x/register"` in `src/main.ts` /
-  `src/lib/setup/all.ts` — the Stars CLI activates any plugin it finds declared
-  in `dependencies` automatically. `@wolfstar/shared-http-pieces/register` is
-  the one remaining explicit side-effect import, since command/route
-  registration isn't part of this auto-activation.
+- **Plugin Registration**: `@wolfstar/plugin-api`, `@wolfstar/plugin-i18next`
+  and `@wolfstar/plugin-subcommands-advanced` are listed in `modules` in
+  `stars.config.ts`. Without its module a plugin is not registered, and the bot
+  does not boot. `src/lib/setup/all.ts` imports
+  `@wolfstar/shared-http-pieces/register` for the shared commands.
 - **Database**: PostgreSQL with Prisma 8. Every query is a storage function in
   `src/lib/database/<domain>/storage.ts`. Models use `@@map()` for snake_case
   table names, `@map()` for snake_case column names. `DATABASE_URL` has no
