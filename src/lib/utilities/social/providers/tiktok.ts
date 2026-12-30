@@ -9,7 +9,7 @@ import type {
 } from "#social/provider";
 import type { Result } from "@sapphire/result";
 import { SocialColors } from "#common/constants";
-import { SocialProviderName } from "#lib/database";
+import { SocialProviderName, fetchSocialConnection } from "#lib/database";
 import { readConnectedMedia } from "#social/connectedAccounts";
 import { readConnectedJson } from "#social/connectedHttp";
 import { toHttpFailure } from "#social/http";
@@ -219,13 +219,9 @@ export function createTikTokProvider(
 		async validateTarget(input) {
 			if (!/^\d+:[\w-]+$/.test(input))
 				return err({ _tag: "TargetUnsupported" });
-			const connection = await container.prisma.socialConnection.findUnique({
-				where: {
-					provider_target: {
-						provider: SocialProviderName.TikTok,
-						target: input,
-					},
-				},
+			const connection = await fetchSocialConnection(container.prisma.orm, {
+				provider: SocialProviderName.TikTok,
+				target: input,
 			});
 			return connection
 				? ok({ target: input, displayName: connection.displayName })

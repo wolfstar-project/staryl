@@ -1,5 +1,9 @@
 import type { ApiRequest, ApiResponse } from "@wolfstar/plugin-api";
-import { TwitchSubscriptionType } from "#lib/database";
+import {
+	TwitchSubscriptionType,
+	fetchGuildSubscription,
+	updateGuildSubscription,
+} from "#lib/database";
 import { parseSourceId } from "#social/subscriptions";
 import { fetchStreamerNames } from "#twitch/subscriptions";
 import { authorizeGuildRequest, parseSnowflake } from "#utils/guildApi/auth";
@@ -42,10 +46,7 @@ export class UserRoute extends Route {
 
 		const key = { guildId: guild.guildId, channelId, subscriptionId };
 		const found = await Result.fromAsync(() =>
-			this.container.prisma.guildSubscription.findUnique({
-				where: { guildId_channelId_subscriptionId: key },
-				include: { twitchSubscription: true },
-			}),
+			fetchGuildSubscription(this.container.prisma.orm, key),
 		);
 		if (found.isErr()) {
 			response.error(500, "database");
@@ -69,10 +70,11 @@ export class UserRoute extends Route {
 			return;
 
 		const saved = await Result.fromAsync(() =>
-			this.container.prisma.guildSubscription.update({
-				where: { guildId_channelId_subscriptionId: key },
-				data: toEditData(channelId, edit),
-			}),
+			updateGuildSubscription(
+				this.container.prisma.orm,
+				key,
+				toEditData(channelId, edit),
+			),
 		);
 		if (saved.isErr()) {
 			const known = toEditWriteError(saved.unwrapErr());

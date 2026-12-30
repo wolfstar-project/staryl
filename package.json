@@ -10,6 +10,7 @@
 	"imports": {
 		"#types": "./dist/lib/types/index.mjs",
 		"#types/*": "./dist/lib/types/*.mjs",
+		"#lib/database": "./dist/lib/database/index.mjs",
 		"#lib/*": "./dist/lib/*.mjs",
 		"#common/*": "./dist/lib/common/*.mjs",
 		"#social/*": "./dist/lib/utilities/social/*.mjs",

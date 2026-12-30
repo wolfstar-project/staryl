@@ -1,5 +1,6 @@
-// oxlint-disable no-await-in-loop -- sequential per-guild processing is intentional
 import type { TwitchEventSubEvent } from "@wolfstar/twitch-helpers";
+// oxlint-disable no-await-in-loop -- sequential per-guild processing is intentional
+import { fetchTwitchSubscription } from "#lib/database";
 import { streamNotificationDrip } from "#twitch";
 import { sendOfflineNotification } from "#twitch/notifications";
 import { Events } from "#types";
@@ -19,18 +20,13 @@ export class UserListener extends Listener {
 			`[twitch-stream-offline] Received event for ${data.broadcaster_user_login} (${data.broadcaster_user_id})`,
 		);
 
-		const twitchSubscription =
-			await this.container.prisma.twitchSubscription.findFirst({
-				where: {
-					streamerId: data.broadcaster_user_id,
-					subscriptionType: "StreamOffline",
-				},
-				include: {
-					guildSubscription: {
-						include: { guild: { select: { notificationsEnabled: true } } },
-					},
-				},
-			});
+		const twitchSubscription = await fetchTwitchSubscription(
+			this.container.prisma.orm,
+			{
+				streamerId: data.broadcaster_user_id,
+				subscriptionType: "StreamOffline",
+			},
+		);
 
 		if (!twitchSubscription) {
 			this.container.logger.debug(

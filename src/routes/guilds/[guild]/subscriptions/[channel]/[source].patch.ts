@@ -1,4 +1,8 @@
 import type { ApiRequest, ApiResponse } from "@wolfstar/plugin-api";
+import {
+	fetchSocialSubscription,
+	updateSocialSubscription,
+} from "#lib/database";
 import { parseSourceId } from "#social/subscriptions";
 import { authorizeGuildRequest, parseSnowflake } from "#utils/guildApi/auth";
 import { parseEditSubscriptionBody } from "#utils/guildApi/body";
@@ -44,10 +48,7 @@ export class UserRoute extends Route {
 
 		const key = { guildId: guild.guildId, channelId, sourceId };
 		const found = await Result.fromAsync(() =>
-			this.container.prisma.guildSocialSubscription.findUnique({
-				where: { guildId_channelId_sourceId: key },
-				include: { source: true },
-			}),
+			fetchSocialSubscription(this.container.prisma.orm, key),
 		);
 		if (found.isErr()) {
 			response.error(500, "database");
@@ -67,14 +68,10 @@ export class UserRoute extends Route {
 			return;
 
 		const saved = await Result.fromAsync(() =>
-			this.container.prisma.guildSocialSubscription.update({
-				where: { guildId_channelId_sourceId: key },
-				data: {
-					...toEditData(channelId, edit),
-					// The last delivery error was the old channel's. Twitch live keeps none.
-					...(editMovesChannel(channelId, edit) ? { deliveryError: null } : {}),
-				},
-				include: { source: true },
+			updateSocialSubscription(this.container.prisma.orm, key, {
+				...toEditData(channelId, edit),
+				// The last delivery error was the old channel's. Twitch live keeps none.
+				...(editMovesChannel(channelId, edit) ? { deliveryError: null } : {}),
 			}),
 		);
 		if (saved.isErr()) {

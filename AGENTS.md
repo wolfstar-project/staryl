@@ -15,8 +15,11 @@ when the schema changes).
   `pnpm lint:fix`
 - Prisma 8. The data contract is `src/contract.prisma`; `pnpm prisma:generate`
   writes `contract.json` and `contract.d.ts` to `src/generated/prisma/`.
-- Every query lives in `src/lib/database.ts`, which offers only the operations
-  the bot makes. Add one there before a caller needs it.
+- `container.prisma` is the Prisma 8 client. Every query is a storage function
+  in `src/lib/database/<domain>/storage.ts`, exported by `#lib/database`. Reads
+  and single writes take `db.orm` or `tx.orm`; functions that open a transaction
+  take `db`. Add one there before a caller needs it. A test that stubs the
+  database mocks the storage modules with `tests/helpers/database.ts`.
 - No `migrations/` directory exists; the schema is applied with
   `prisma db update`.
 - `tests/database.test.ts` runs against a real Postgres when `DATABASE_TEST_URL`

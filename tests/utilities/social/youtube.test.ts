@@ -3,6 +3,12 @@ import { createYouTubeProvider } from "#social/providers/youtube";
 import { Time } from "@sapphire/time-utilities";
 import { container } from "@wolfstar/http-framework";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { database } from "../../helpers/database.ts";
+
+vi.mock(
+	"#lib/database/social/storage",
+	async () => (await import("../../helpers/database.ts")).socialStorage,
+);
 
 const Feed = readFileSync(
 	new URL("../../fixtures/youtube.xml", import.meta.url),
@@ -103,12 +109,11 @@ describe("validateTarget", () => {
 });
 
 describe("WebSub lifecycle", () => {
-	const sourceStore = { findUnique: vi.fn(), updateMany: vi.fn() };
 	const env = { ...WebSubEnv, YOUTUBE_API_KEY: "key" };
 	beforeEach(() => {
-		container.prisma = { socialSource: sourceStore } as never;
-		sourceStore.findUnique.mockResolvedValue({ websubExpiresAt: null });
-		sourceStore.updateMany.mockResolvedValue({ count: 1 });
+		container.prisma = { orm: {} } as never;
+		database.fetchWebSubLease.mockResolvedValue({ websubExpiresAt: null });
+		database.updateSocialSources.mockResolvedValue(1);
 	});
 	it("baselines with Data API metadata without subscribing before save", async () => {
 		fetchMock.mockResolvedValueOnce(new Response(Feed));
@@ -138,7 +143,7 @@ describe("WebSub lifecycle", () => {
 		expect(
 			fetchMock.mock.calls.every(([, init]) => init?.method !== "POST"),
 		).toBe(true);
-		expect(sourceStore.findUnique).not.toHaveBeenCalled();
+		expect(database.fetchWebSubLease).not.toHaveBeenCalled();
 	});
 	it("subscribes after the source exists, requesting at most one day", async () => {
 		fetchMock.mockResolvedValue(new Response(null, { status: 202 }));
@@ -149,14 +154,14 @@ describe("WebSub lifecycle", () => {
 		expect(body.get("hub.topic")).toContain(ChannelId);
 	});
 	it("never asks the hub to verify a missing source", async () => {
-		sourceStore.findUnique.mockResolvedValue(null);
+		database.fetchWebSubLease.mockResolvedValue(null);
 		expect((await makeProvider(env).onSubscribed!(ChannelId)).isErr()).toBe(
 			true,
 		);
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 	it("uses scheduled checks only for lease maintenance", async () => {
-		sourceStore.findUnique.mockResolvedValue({
+		database.fetchWebSubLease.mockResolvedValue({
 			websubExpiresAt: new Date(Now + Time.Hour * 12),
 		});
 		const result = await makeProvider(env).fetchLatest(
@@ -170,7 +175,7 @@ describe("WebSub lifecycle", () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 	it("renews a short grant before expiry without reading videos", async () => {
-		sourceStore.findUnique.mockResolvedValue({
+		database.fetchWebSubLease.mockResolvedValue({
 			websubExpiresAt: new Date(Now + Time.Minute * 20),
 		});
 		fetchMock.mockResolvedValue(new Response(null, { status: 202 }));
@@ -186,7 +191,7 @@ describe("WebSub lifecycle", () => {
 	});
 
 	it("re-reads an unacknowledged delivery even without another push", async () => {
-		sourceStore.findUnique.mockResolvedValue({
+		database.fetchWebSubLease.mockResolvedValue({
 			websubExpiresAt: new Date(Now + Time.Hour * 12),
 		});
 		fetchMock.mockResolvedValueOnce(new Response(Feed));
@@ -221,14 +226,13 @@ describe("WebSub lifecycle", () => {
 
 describe("read and maintenance failures", () => {
 	const env = { ...WebSubEnv, YOUTUBE_API_KEY: "key" };
-	const sourceStore = { findUnique: vi.fn(), updateMany: vi.fn() };
 	beforeEach(() => {
-		container.prisma = { socialSource: sourceStore } as never;
-		sourceStore.findUnique.mockResolvedValue({
+		container.prisma = { orm: {} } as never;
+		database.fetchWebSubLease.mockResolvedValue({
 			websubExpiresAt: new Date(Now + Time.Hour * 12),
 			websubRequestedAt: null,
 		});
-		sourceStore.updateMany.mockResolvedValue({ count: 1 });
+		database.updateSocialSources.mockResolvedValue(1);
 	});
 	it.each([
 		[404, "TargetUnavailable"],
@@ -247,7 +251,7 @@ describe("read and maintenance failures", () => {
 		).toEqual({ _tag: "InvalidResponse" });
 	});
 	it("keeps requested videos deliverable when hub renewal is refused", async () => {
-		sourceStore.findUnique.mockResolvedValue({
+		database.fetchWebSubLease.mockResolvedValue({
 			websubExpiresAt: null,
 			websubRequestedAt: null,
 		});
@@ -279,7 +283,7 @@ describe("read and maintenance failures", () => {
 		});
 	});
 	it("reports an accepted but unconfirmed lease as failed after verification times out", async () => {
-		sourceStore.findUnique.mockResolvedValue({
+		database.fetchWebSubLease.mockResolvedValue({
 			websubExpiresAt: null,
 			websubRequestedAt: new Date(Now - Time.Minute * 10),
 		});
@@ -377,21 +381,20 @@ describe("unaccepted lease requests", () => {
 				websubExpiresAt: Date | null;
 				websubRequestedAt: Date | null;
 			} = { websubExpiresAt: null, websubRequestedAt: null };
-			container.prisma = {
-				socialSource: {
-					findUnique: vi.fn(async () => ({ ...row })),
-					updateMany: vi.fn(async ({ where, data }) => {
-						if (
-							where.websubRequestedAt &&
-							where.websubRequestedAt.getTime() !==
-								row.websubRequestedAt?.getTime()
-						)
-							return { count: 0 };
-						Object.assign(row, data);
-						return { count: 1 };
-					}),
+			container.prisma = { orm: {} } as never;
+			database.fetchWebSubLease.mockImplementation(async () => ({ ...row }));
+			database.updateSocialSources.mockImplementation(
+				async (_orm, where, data) => {
+					if (
+						where.websubRequestedAt &&
+						where.websubRequestedAt.getTime() !==
+							row.websubRequestedAt?.getTime()
+					)
+						return 0;
+					Object.assign(row, data);
+					return 1;
 				},
-			} as never;
+			);
 			if (failure === "transport")
 				fetchMock.mockRejectedValueOnce(new Error("Connection lost"));
 			else fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));

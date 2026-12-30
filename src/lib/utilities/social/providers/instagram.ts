@@ -6,7 +6,7 @@ import type {
 } from "#social/provider";
 import type { Result } from "@sapphire/result";
 import { SocialColors } from "#common/constants";
-import { SocialProviderName } from "#lib/database";
+import { SocialProviderName, fetchSocialConnection } from "#lib/database";
 import { readConnectedMedia } from "#social/connectedAccounts";
 import { readConnectedJson } from "#social/connectedHttp";
 import {
@@ -196,13 +196,9 @@ export function createInstagramProvider(
 		}),
 		async validateTarget(input) {
 			if (!/^\d+:\d+$/.test(input)) return err({ _tag: "TargetUnsupported" });
-			const connection = await container.prisma.socialConnection.findUnique({
-				where: {
-					provider_target: {
-						provider: SocialProviderName.Instagram,
-						target: input,
-					},
-				},
+			const connection = await fetchSocialConnection(container.prisma.orm, {
+				provider: SocialProviderName.Instagram,
+				target: input,
 			});
 			return connection
 				? ok({ target: input, displayName: connection.displayName })

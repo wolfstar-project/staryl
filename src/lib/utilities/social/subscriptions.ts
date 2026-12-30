@@ -1,9 +1,9 @@
 import type {
-	GuildSocialSubscription,
-	GuildSocialSubscriptionCreateData,
+	GuildSocialSubscriptionWithSource,
 	InputJsonValue,
 	SocialProviderName,
 	SocialSource,
+	SocialSubscriptionCreateData,
 } from "#lib/database";
 import type { ShortsFilter, SocialFilters } from "#social/filters";
 import type {
@@ -17,6 +17,15 @@ import type {
 import type { NotificationDeliveryError } from "#utils/notificationDelivery";
 import type { RingLimits } from "#utils/ring";
 import type { APIChannel } from "discord-api-types/v10";
+import {
+	countSocialSubscriptions,
+	createSocialSubscription,
+	createSocialSubscriptionUnless,
+	deleteOrphanedSocialSources,
+	deleteSocialSubscription,
+	fetchFirstSocialSubscription,
+	fetchSocialSubscriptions,
+} from "#lib/database";
 import { getActiveFilters } from "#social/filters";
 import { isNsfwChannel, socialDelivery } from "#social/notifications";
 import { parseXHandle } from "#social/providers/x";
@@ -56,9 +65,7 @@ export const MaximumXAccountsPerGuild = 2;
 const MaximumTargetLength = 512;
 const MaximumDisplayNameLength = 200;
 
-export type GuildSocialSubscriptionWithSource = GuildSocialSubscription & {
-	source: SocialSource;
-};
+export type { GuildSocialSubscriptionWithSource };
 
 export interface SocialSubscriptionKey {
 	guildId: bigint;
@@ -134,10 +141,7 @@ export function getGuildSocialSubscriptions(
 	guildId: bigint,
 ): Promise<Result<GuildSocialSubscriptionWithSource[], unknown>> {
 	return Result.fromAsync(() =>
-		container.prisma.guildSocialSubscription.findMany({
-			where: { guildId },
-			include: { source: true },
-		}),
+		fetchSocialSubscriptions(container.prisma.orm, { guildId }),
 	);
 }
 
@@ -177,9 +181,9 @@ export async function addSocialSubscription(options: {
 	let xTargets: Set<string> | undefined;
 	if (providerName === "X") {
 		const followed = await Result.fromAsync(() =>
-			container.prisma.guildSocialSubscription.findMany({
-				where: { guildId, source: { provider: "X" } },
-				include: { source: true },
+			fetchSocialSubscriptions(container.prisma.orm, {
+				guildId,
+				source: { provider: "X" },
 			}),
 		);
 		if (followed.isErr()) return err("commands/social:addFailedDatabase");
@@ -226,8 +230,10 @@ export async function addSocialSubscription(options: {
 		MaximumDisplayNameLength,
 	);
 	const duplicateResult = await Result.fromAsync(() =>
-		container.prisma.guildSocialSubscription.findFirst({
-			where: { guildId, channelId, source: { provider: providerName, target } },
+		fetchFirstSocialSubscription(container.prisma.orm, {
+			guildId,
+			channelId,
+			source: { provider: providerName, target },
 		}),
 	);
 	if (duplicateResult.isErr()) {
@@ -262,67 +268,46 @@ export async function addSocialSubscription(options: {
 	);
 	if (finalLimitError) return err(finalLimitError);
 
-	const createInput = {
-		data: {
-			channelId,
-			message,
-			filters: toStoredFilters(filters),
-			seenItemIds,
-			guild: {
-				connectOrCreate: {
-					where: { id: guildId },
-					create: { id: guildId },
-				},
-			},
-			source: {
-				connectOrCreate: {
-					where: { provider_target: { provider: providerName, target } },
-					create: {
-						provider: providerName,
-						target,
-						displayName,
-						state:
-							outcome._tag === "Items"
-								? (outcome.state ?? undefined)
-								: undefined,
-						nextCheckAt: new Date(Date.now() + provider.checkIntervalMs),
-					},
-				},
-			},
+	const createInput: SocialSubscriptionCreateData = {
+		guildId,
+		channelId,
+		message,
+		filters: toStoredFilters(filters),
+		seenItemIds,
+		source: {
+			provider: providerName,
+			target,
+			displayName,
+			state:
+				outcome._tag === "Items" ? (outcome.state ?? undefined) : undefined,
+			nextCheckAt: new Date(Date.now() + provider.checkIntervalMs),
 		},
-		select: null,
-	} satisfies { data: GuildSocialSubscriptionCreateData; select: null };
+	};
 
 	const createdResult = await Result.fromAsync(async () => {
 		if (providerName !== "X") {
-			await container.prisma.guildSocialSubscription.create(createInput);
+			await createSocialSubscription(container.prisma, createInput);
 			return null;
 		}
 		// Serialize paid-account additions for a guild across all bot processes.
-		return container.prisma.$transaction(async (transaction) => {
-			await transaction.lockGuild(guildId);
-			const subscriptions = await transaction.guildSocialSubscription.findMany({
-				where: { guildId },
-				include: { source: true },
-			});
-			const accounts = new Set(
-				subscriptions
-					.filter((subscription) => subscription.source.provider === "X")
-					.map((subscription) => subscription.source.target),
-			);
-
-			if (
-				subscriptions.filter(
+		return createSocialSubscriptionUnless(
+			container.prisma,
+			createInput,
+			(subscriptions) => {
+				const followed = subscriptions.filter(
 					(subscription) => subscription.source.provider === "X",
-				).length >= limit
-			)
-				return "commands/social:addLimitReached" as const;
-			if (!accounts.has(target) && accounts.size >= MaximumXAccountsPerGuild)
-				return "commands/social:addXLimitReached" as const;
+				);
+				const accounts = new Set(
+					followed.map((subscription) => subscription.source.target),
+				);
 
-			await transaction.guildSocialSubscription.create(createInput);
-			return null;
-		});
+				if (followed.length >= limit)
+					return "commands/social:addLimitReached" as const;
+				if (!accounts.has(target) && accounts.size >= MaximumXAccountsPerGuild)
+					return "commands/social:addXLimitReached" as const;
+				return null;
+			},
+		);
 	});
 
 	if (createdResult.isErr()) {
@@ -349,10 +334,7 @@ export function removeSocialSubscription(
 	key: SocialSubscriptionKey,
 ): Promise<Result<void, unknown>> {
 	return Result.fromAsync(async () => {
-		await container.prisma.guildSocialSubscription.delete({
-			where: { guildId_channelId_sourceId: key },
-			select: null,
-		});
+		await deleteSocialSubscription(container.prisma.orm, key);
 		await deleteOrphanedSources([key.sourceId]);
 	});
 }
@@ -363,11 +345,10 @@ export function resetGuildSocialSubscriptions(
 	return Result.fromAsync(async () => {
 		await Promise.all(
 			subscriptions.map(({ guildId, channelId, sourceId }) =>
-				container.prisma.guildSocialSubscription.delete({
-					where: {
-						guildId_channelId_sourceId: { guildId, channelId, sourceId },
-					},
-					select: null,
+				deleteSocialSubscription(container.prisma.orm, {
+					guildId,
+					channelId,
+					sourceId,
 				}),
 			),
 		);
@@ -452,8 +433,9 @@ async function checkProviderLimit(
 	limit: number,
 ): Promise<AddSocialSubscriptionError | null> {
 	const countResult = await Result.fromAsync(() =>
-		container.prisma.guildSocialSubscription.count({
-			where: { guildId, source: { provider } },
+		countSocialSubscriptions(container.prisma.orm, {
+			guildId,
+			source: { provider },
 		}),
 	);
 	if (countResult.isErr()) {
@@ -472,9 +454,7 @@ async function checkProviderLimit(
  */
 async function deleteOrphanedSources(sourceIds: readonly bigint[]) {
 	const result = await Result.fromAsync(() =>
-		container.prisma.socialSource.deleteMany({
-			where: { id: { in: [...sourceIds] }, subscriptions: { none: {} } },
-		}),
+		deleteOrphanedSocialSources(container.prisma.orm, sourceIds),
 	);
 	result.inspectErr((error) =>
 		container.logger.debug("[social-subscriptions] Kept a source", error),

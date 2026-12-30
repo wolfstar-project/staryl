@@ -1,4 +1,8 @@
 import type { TwitchEventSubResult } from "@wolfstar/twitch-helpers";
+import {
+	fetchTwitchSubscription,
+	updateTwitchSubscriptions,
+} from "#lib/database";
 import { Result } from "@sapphire/result";
 import { isNullish } from "@sapphire/utilities";
 import { container } from "@wolfstar/http-framework";
@@ -25,8 +29,8 @@ export async function handleSubscriptionRevoked(
 	revoked: Pick<TwitchEventSubResult, "id" | "status">,
 ): Promise<RevocationOutcome> {
 	const { prisma, logger } = container;
-	const subscription = await prisma.twitchSubscription.findFirst({
-		where: { subscriptionId: revoked.id },
+	const subscription = await fetchTwitchSubscription(prisma.orm, {
+		subscriptionId: revoked.id,
 	});
 	if (!subscription) return "ignored";
 
@@ -49,7 +53,7 @@ export async function handleSubscriptionRevoked(
 				}),
 			);
 			// No row updated means a member removed the last subscription while this waited on Twitch.
-			if (stored.unwrapOr({ count: 0 }).count > 0) return "renewed";
+			if (stored.unwrapOr(0) > 0) return "renewed";
 
 			logger.error(
 				`[twitch-subscriptions] Could not store the renewed subscription of ${subscription.streamerId}`,
@@ -78,8 +82,5 @@ function markRevocation(
 	subscriptionId: string,
 	data: { subscriptionId?: string; revokedReason: string | null },
 ) {
-	return container.prisma.twitchSubscription.updateMany({
-		where: { subscriptionId },
-		data,
-	});
+	return updateTwitchSubscriptions(container.prisma.orm, subscriptionId, data);
 }

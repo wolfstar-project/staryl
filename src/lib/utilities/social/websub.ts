@@ -1,5 +1,9 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { SocialProviderName } from "#lib/database";
+import {
+	SocialProviderName,
+	countSocialSources,
+	updateSocialSources,
+} from "#lib/database";
 import { container } from "@wolfstar/http-framework";
 
 const TopicPrefix = "https://www.youtube.com/xml/feeds/videos.xml?channel_id=";
@@ -94,18 +98,20 @@ export function extractChannelIds(xml: string) {
 }
 
 export async function confirmYouTubeLease(channelId: string, seconds: number) {
-	await container.prisma.socialSource.updateMany({
-		where: { provider: SocialProviderName.YouTube, target: channelId },
-		data: {
+	await updateSocialSources(
+		container.prisma.orm,
+		{ provider: SocialProviderName.YouTube, target: channelId },
+		{
 			websubExpiresAt: new Date(Date.now() + Math.min(seconds, 86400) * 1000),
 			websubRequestedAt: null,
 		},
-	});
+	);
 }
 
 export async function isFollowedChannel(channelId: string) {
-	const count = await container.prisma.socialSource.count({
-		where: { provider: SocialProviderName.YouTube, target: channelId },
+	const count = await countSocialSources(container.prisma.orm, {
+		provider: SocialProviderName.YouTube,
+		target: channelId,
 	});
 	return count > 0;
 }
@@ -116,8 +122,9 @@ export async function isFollowedChannel(channelId: string) {
  * and a video that arrives twice is deduplicated like any other item.
  */
 export function wakeChannel(channelId: string) {
-	return container.prisma.socialSource.updateMany({
-		where: { provider: SocialProviderName.YouTube, target: channelId },
-		data: { checkRequested: true },
-	});
+	return updateSocialSources(
+		container.prisma.orm,
+		{ provider: SocialProviderName.YouTube, target: channelId },
+		{ checkRequested: true },
+	);
 }

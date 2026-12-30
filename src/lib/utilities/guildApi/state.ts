@@ -7,6 +7,12 @@ import type { SocialFilterName } from "#social/filters";
 import type { SourceHealth } from "#social/schedule";
 import type { GuildSocialSubscriptionWithSource } from "#social/subscriptions";
 import type { RingLimits } from "#utils/ring";
+import {
+	fetchGuildSubscriptions,
+	fetchNotificationsEnabled,
+	fetchSocialSubscriptions,
+	setNotificationsEnabled,
+} from "#lib/database";
 import { getActiveFilters, parseSocialFilters } from "#social/filters";
 import { getSocialProvider, SocialProviders } from "#social/registry";
 import { describeSourceHealth } from "#social/schedule";
@@ -161,49 +167,24 @@ export function toGuildApiSubscription(
 export async function readGuildApiSubscriptions(
 	guildId: bigint,
 ): Promise<GuildApiSubscription[]> {
-	const subscriptions = await container.prisma.guildSocialSubscription.findMany(
-		{
-			where: { guildId },
-			include: { source: true },
-			orderBy: { createdAt: "asc" },
-		},
+	const subscriptions = await fetchSocialSubscriptions(
+		container.prisma.orm,
+		{ guildId },
+		{ oldestFirst: true },
 	);
 	return subscriptions.map(toGuildApiSubscription);
 }
 
-export async function isGuildNotificationsEnabled(guildId: bigint) {
-	const guild = await container.prisma.guild.findUnique({
-		where: { id: guildId },
-		select: { notificationsEnabled: true },
-	});
-	// A guild has no row until its first subscription, and its notifications are on by default.
-	return guild?.notificationsEnabled ?? true;
+export function isGuildNotificationsEnabled(guildId: bigint) {
+	return fetchNotificationsEnabled(container.prisma.orm, guildId);
 }
 
-/**
- * Stores the switch and answers what it was, so a caller can tell a change from a repeat.
- *
- * The read and the write share a lock on the guild: two requests at once would otherwise both read
- * the same value, and both report a change only one of them made.
- */
+/** Stores the switch and answers what it was, so a caller can tell a change from a repeat. */
 export function setGuildNotificationsEnabled(
 	guildId: bigint,
 	enabled: boolean,
 ) {
-	return container.prisma.$transaction(async (transaction) => {
-		await transaction.lockGuild(guildId);
-		const guild = await transaction.guild.findUnique({
-			where: { id: guildId },
-			select: { notificationsEnabled: true },
-		});
-		await transaction.guild.upsert({
-			where: { id: guildId },
-			create: { id: guildId, notificationsEnabled: enabled },
-			update: { notificationsEnabled: enabled },
-			select: { id: true },
-		});
-		return guild?.notificationsEnabled ?? true;
-	});
+	return setNotificationsEnabled(container.prisma, guildId, enabled);
 }
 
 export async function readGuildApiState(
@@ -263,12 +244,12 @@ export function isTwitchLiveConfigured() {
 export async function readTwitchSubscriptions(
 	guildId: bigint,
 ): Promise<GuildApiTwitchSubscription[]> {
-	const subscriptions = await container.prisma.guildSubscription.findMany({
-		where: { guildId },
-		include: { twitchSubscription: true },
+	const subscriptions = await fetchGuildSubscriptions(
+		container.prisma.orm,
+		guildId,
 		// A stable order. The shared row is the closest thing to a creation date this table has.
-		orderBy: { subscriptionId: "asc" },
-	});
+		{ ordered: true },
+	);
 	if (subscriptions.length === 0) return [];
 
 	// Logs and skips the names Twitch does not answer with, so the list still comes back.

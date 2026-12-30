@@ -35,6 +35,24 @@ import {
 } from "vitest";
 import { UserCommand } from "../../src/commands/subscriptions/settings.ts";
 import { UserInteractionHandler } from "../../src/interaction-handlers/settings.ts";
+import { database } from "../helpers/database.ts";
+
+vi.mock(
+	"#lib/database/guild/storage",
+	async () => (await import("../helpers/database.ts")).guildStorage,
+);
+vi.mock(
+	"#lib/database/twitch/storage",
+	async () => (await import("../helpers/database.ts")).twitchStorage,
+);
+vi.mock(
+	"#lib/database/social/storage",
+	async () => (await import("../helpers/database.ts")).socialStorage,
+);
+vi.mock(
+	"#lib/database/connections/storage",
+	async () => (await import("../helpers/database.ts")).connectionStorage,
+);
 
 vi.mock("@wolfstar/twitch-helpers", async (importOriginal) => {
 	const actual =
@@ -83,34 +101,6 @@ const StreamerDisplayName = "CoolStreamer";
 const SubscriptionId = 900n;
 const BotRoleId = "900000000000000001";
 
-const prismaMock = {
-	lockGuild: vi.fn(async () => {}),
-	$transaction: vi.fn(async (run: (transaction: unknown) => unknown) =>
-		run(prismaMock),
-	),
-	guild: { findUnique: vi.fn() },
-	guildSocialSubscription: {
-		findFirst: vi.fn(),
-		create: vi.fn(),
-		count: vi.fn(),
-		findMany: vi.fn(),
-		update: vi.fn(),
-		delete: vi.fn(),
-	},
-	socialSource: { deleteMany: vi.fn() },
-	guildSubscription: {
-		findMany: vi.fn(),
-		count: vi.fn(),
-		create: vi.fn(),
-		delete: vi.fn(),
-	},
-	twitchSubscription: {
-		findFirst: vi.fn(),
-		create: vi.fn(),
-		delete: vi.fn(),
-	},
-};
-
 const { runner } = createTestHarness({
 	discordPublicKey: "test-discord-public-key",
 	discordToken: "test.discord.token",
@@ -123,15 +113,15 @@ beforeAll(async () => {
 
 beforeEach(async () => {
 	vi.clearAllMocks();
-	prismaMock.guild.findUnique.mockResolvedValue(null);
-	prismaMock.guildSocialSubscription.findFirst.mockResolvedValue(null);
-	prismaMock.guildSocialSubscription.create.mockResolvedValue({});
-	prismaMock.guildSocialSubscription.count.mockResolvedValue(0);
-	prismaMock.guildSocialSubscription.findMany.mockResolvedValue([]);
+	database.fetchNotificationsEnabled.mockResolvedValue(true);
+	database.fetchFirstSocialSubscription.mockResolvedValue(null);
+	database.createSocialSubscription.mockResolvedValue({});
+	database.countSocialSubscriptions.mockResolvedValue(0);
+	database.fetchSocialSubscriptions.mockResolvedValue([]);
 	vi.mocked(areTwitchEventSubCredentialsSet).mockReturnValue(true);
-	container.prisma = prismaMock as never;
-	prismaMock.guildSubscription.findMany.mockResolvedValue([]);
-	prismaMock.guildSubscription.count.mockResolvedValue(0);
+	container.prisma = { orm: {} } as never;
+	database.fetchGuildSubscriptions.mockResolvedValue([]);
+	database.countGuildSubscriptions.mockResolvedValue(0);
 	// The command and the "navigate" action now defer before loading data (see the "expiry"
 	// fixes), so their visible response comes from editing the deferred message via REST, not
 	// from the initial HTTP response body.
@@ -313,7 +303,7 @@ describe("settings interaction handler: close", () => {
 
 describe("settings interaction handler: navigate", () => {
 	it("renders the overview page", async () => {
-		prismaMock.guildSubscription.count.mockResolvedValue(3);
+		database.countGuildSubscriptions.mockResolvedValue(3);
 		const interaction = selectInteraction("navigate", ["overview"]);
 
 		const result = await runner.run(interaction as never);
@@ -327,9 +317,7 @@ describe("settings interaction handler: navigate", () => {
 	});
 
 	it("renders a select on the Manage page when subscriptions exist", async () => {
-		prismaMock.guildSubscription.findMany.mockResolvedValue([
-			buildSubscription(),
-		]);
+		database.fetchGuildSubscriptions.mockResolvedValue([buildSubscription()]);
 		vi.mocked(fetchUsers).mockResolvedValue(
 			ok({
 				data: [{ id: StreamerId, display_name: StreamerDisplayName }],
@@ -347,9 +335,7 @@ describe("settings interaction handler: navigate", () => {
 	});
 
 	it("renders a select on the Test page when subscriptions exist", async () => {
-		prismaMock.guildSubscription.findMany.mockResolvedValue([
-			buildSubscription(),
-		]);
+		database.fetchGuildSubscriptions.mockResolvedValue([buildSubscription()]);
 		vi.mocked(fetchUsers).mockResolvedValue(
 			ok({
 				data: [{ id: StreamerId, display_name: StreamerDisplayName }],
@@ -397,15 +383,15 @@ describe("settings interaction handler: add:submit", () => {
 				data: [{ id: StreamerId, display_name: StreamerDisplayName }],
 			}) as never,
 		);
-		prismaMock.twitchSubscription.findFirst.mockResolvedValue(null);
-		prismaMock.guildSubscription.findMany.mockResolvedValue([]);
+		database.fetchTwitchSubscription.mockResolvedValue(null);
+		database.fetchGuildSubscriptions.mockResolvedValue([]);
 		vi.mocked(addEventSubscription).mockResolvedValue({
 			id: String(SubscriptionId),
 		} as never);
-		prismaMock.twitchSubscription.create.mockResolvedValue({
+		database.createTwitchSubscription.mockResolvedValue({
 			id: SubscriptionId,
 		});
-		prismaMock.guildSubscription.create.mockResolvedValue({});
+		database.createGuildSubscription.mockResolvedValue({});
 
 		const interaction = modalInteraction([
 			{ custom_id: "streamer", value: StreamerDisplayName },
@@ -486,17 +472,17 @@ describe("settings interaction handler: add:submit", () => {
 describe("settings interaction handler: manage:select", () => {
 	it("removes the matched subscriptions and shows a success notice", async () => {
 		const subscription = buildSubscription();
-		prismaMock.guildSubscription.findMany.mockResolvedValue([subscription]);
+		database.fetchGuildSubscriptions.mockResolvedValue([subscription]);
 		vi.mocked(fetchUsers).mockResolvedValue(
 			ok({
 				data: [{ id: StreamerId, display_name: StreamerDisplayName }],
 			}) as never,
 		);
-		prismaMock.guildSubscription.delete.mockResolvedValue({});
-		prismaMock.twitchSubscription.findFirst.mockResolvedValue({
+		database.deleteGuildSubscription.mockResolvedValue({});
+		database.fetchTwitchSubscription.mockResolvedValue({
 			guildSubscription: [],
 		});
-		prismaMock.twitchSubscription.delete.mockResolvedValue({});
+		database.deleteTwitchSubscription.mockResolvedValue({});
 		vi.mocked(removeEventSubscription).mockResolvedValue(undefined as never);
 
 		const key = buildSubscriptionKey(
@@ -507,14 +493,12 @@ describe("settings interaction handler: manage:select", () => {
 
 		const result = await runner.run(interaction as never);
 
-		expect(prismaMock.guildSubscription.delete).toHaveBeenCalledOnce();
+		expect(database.deleteGuildSubscription).toHaveBeenCalledOnce();
 		expect(JSON.stringify(result.json())).toContain("Removed 1 notification.");
 	});
 
 	it("removes nothing and reports a zero-count success when nothing matches", async () => {
-		prismaMock.guildSubscription.findMany.mockResolvedValue([
-			buildSubscription(),
-		]);
+		database.fetchGuildSubscriptions.mockResolvedValue([buildSubscription()]);
 		vi.mocked(fetchUsers).mockResolvedValue(
 			ok({
 				data: [{ id: StreamerId, display_name: StreamerDisplayName }],
@@ -527,7 +511,7 @@ describe("settings interaction handler: manage:select", () => {
 
 		const result = await runner.run(interaction as never);
 
-		expect(prismaMock.guildSubscription.delete).not.toHaveBeenCalled();
+		expect(database.deleteGuildSubscription).not.toHaveBeenCalled();
 		expect(JSON.stringify(result.json())).toContain("Removed 0 notifications.");
 	});
 });
@@ -545,24 +529,24 @@ describe("settings interaction handler: manage:reset", () => {
 
 	it("resets every subscription once confirmed", async () => {
 		const subscription = buildSubscription();
-		prismaMock.guildSubscription.findMany.mockResolvedValue([subscription]);
+		database.fetchGuildSubscriptions.mockResolvedValue([subscription]);
 		vi.mocked(fetchUsers).mockResolvedValue(
 			ok({
 				data: [{ id: StreamerId, display_name: StreamerDisplayName }],
 			}) as never,
 		);
-		prismaMock.guildSubscription.delete.mockResolvedValue({});
-		prismaMock.twitchSubscription.findFirst.mockResolvedValue({
+		database.deleteGuildSubscription.mockResolvedValue({});
+		database.fetchTwitchSubscription.mockResolvedValue({
 			guildSubscription: [],
 		});
-		prismaMock.twitchSubscription.delete.mockResolvedValue({});
+		database.deleteTwitchSubscription.mockResolvedValue({});
 		vi.mocked(removeEventSubscription).mockResolvedValue(undefined as never);
 
 		const interaction = buttonInteraction("manage:reset:confirm");
 
 		const result = await runner.run(interaction as never);
 
-		expect(prismaMock.guildSubscription.delete).toHaveBeenCalledOnce();
+		expect(database.deleteGuildSubscription).toHaveBeenCalledOnce();
 		expect(JSON.stringify(result.json())).toContain(
 			"has been removed from this server",
 		);
@@ -580,7 +564,7 @@ describe("settings interaction handler: test:select", () => {
 
 	it("sends the preview notification and reports success", async () => {
 		const subscription = buildSubscription();
-		prismaMock.guildSubscription.findMany.mockResolvedValue([subscription]);
+		database.fetchGuildSubscriptions.mockResolvedValue([subscription]);
 		vi.mocked(fetchUsers).mockResolvedValue(
 			ok({
 				data: [
@@ -608,7 +592,7 @@ describe("settings interaction handler: test:select", () => {
 
 	it("reports the streamer as not found when the selection resolves but Twitch has no match", async () => {
 		const subscription = buildSubscription();
-		prismaMock.guildSubscription.findMany.mockResolvedValue([subscription]);
+		database.fetchGuildSubscriptions.mockResolvedValue([subscription]);
 		vi.mocked(fetchUsers).mockResolvedValue(ok({ data: [] }) as never);
 
 		const key = buildSubscriptionKey(
@@ -626,7 +610,7 @@ describe("settings interaction handler: test:select", () => {
 	});
 
 	it("reports the section unavailable notice when the selected key no longer matches a subscription", async () => {
-		prismaMock.guildSubscription.findMany.mockResolvedValue([]);
+		database.fetchGuildSubscriptions.mockResolvedValue([]);
 
 		const interaction = selectInteraction("test:select", [
 			buildSubscriptionKey(999n, 999n),
@@ -690,7 +674,7 @@ describe("settings command chatInputRun (overview, unchanged)", () => {
 	}
 
 	it("opens the overview page as an ephemeral menu", async () => {
-		prismaMock.guildSubscription.count.mockResolvedValue(2);
+		database.countGuildSubscriptions.mockResolvedValue(2);
 
 		const result = await runner.run(buildChatInputInteraction() as never);
 
@@ -705,9 +689,7 @@ describe("settings command chatInputRun (overview, unchanged)", () => {
 	});
 
 	it("says the notifications are off, which no subscription shows on its own", async () => {
-		prismaMock.guild.findUnique.mockResolvedValue({
-			notificationsEnabled: false,
-		});
+		database.fetchNotificationsEnabled.mockResolvedValue(false);
 
 		await runner.run(buildChatInputInteraction() as never);
 
@@ -717,7 +699,9 @@ describe("settings command chatInputRun (overview, unchanged)", () => {
 	});
 
 	it("does not claim the notifications are off when the switch cannot be read", async () => {
-		prismaMock.guild.findUnique.mockRejectedValue(new Error("connection lost"));
+		database.fetchNotificationsEnabled.mockRejectedValue(
+			new Error("connection lost"),
+		);
 
 		await runner.run(buildChatInputInteraction() as never);
 
@@ -747,54 +731,44 @@ describe("settings social providers", () => {
 		};
 	}
 	it("opens provider subscriptions from the module menu", async () => {
-		prismaMock.guildSocialSubscription.findMany.mockResolvedValue([
-			socialSubscription(),
-		]);
+		database.fetchSocialSubscriptions.mockResolvedValue([socialSubscription()]);
 		await runner.run(selectInteraction("navigate", ["social:Rss"]) as never);
 		expect(JSON.stringify(patchedBody())).toContain("Example feed");
 		expect(JSON.stringify(patchedBody())).toContain("Subscriptions: 1");
 	});
 	it("shows confirmation without deleting a subscription", async () => {
-		prismaMock.guildSocialSubscription.findMany.mockResolvedValue([
-			socialSubscription(),
-		]);
+		database.fetchSocialSubscriptions.mockResolvedValue([socialSubscription()]);
 		await runner.run(
 			buttonInteraction(`social:confirm:Rss:${ChannelId}:42`) as never,
 		);
-		expect(prismaMock.guildSocialSubscription.delete).not.toHaveBeenCalled();
+		expect(database.deleteSocialSubscription).not.toHaveBeenCalled();
 		expect(JSON.stringify(patchedBody())).toContain("Confirm removal");
 	});
 	it("removes only the selected subscription in the current guild", async () => {
-		prismaMock.guildSocialSubscription.findMany.mockResolvedValue([
-			socialSubscription(),
-		]);
-		prismaMock.guildSocialSubscription.delete.mockResolvedValue({});
-		prismaMock.socialSource.deleteMany.mockResolvedValue({ count: 0 });
+		database.fetchSocialSubscriptions.mockResolvedValue([socialSubscription()]);
+		database.deleteSocialSubscription.mockResolvedValue({});
+		database.deleteOrphanedSocialSources.mockResolvedValue(0);
 		await runner.run(
 			buttonInteraction(`social:remove:Rss:${ChannelId}:42`) as never,
 		);
-		expect(prismaMock.guildSocialSubscription.delete).toHaveBeenCalledWith({
-			where: {
-				guildId_channelId_sourceId: {
-					guildId: BigInt(GuildId),
-					channelId: BigInt(ChannelId),
-					sourceId,
-				},
+		expect(database.deleteSocialSubscription).toHaveBeenCalledWith(
+			expect.anything(),
+			{
+				guildId: BigInt(GuildId),
+				channelId: BigInt(ChannelId),
+				sourceId: sourceId,
 			},
-			select: null,
-		});
+		);
 	});
 	it("does not mutate a subscription absent from the current guild", async () => {
 		await runner.run(
 			buttonInteraction(`social:remove:Rss:${ChannelId}:42`) as never,
 		);
-		expect(prismaMock.guildSocialSubscription.delete).not.toHaveBeenCalled();
+		expect(database.deleteSocialSubscription).not.toHaveBeenCalled();
 	});
 	it("saves a message without changing the subscription filters", async () => {
-		prismaMock.guildSocialSubscription.findMany.mockResolvedValue([
-			socialSubscription(),
-		]);
-		prismaMock.guildSocialSubscription.update.mockResolvedValue({});
+		database.fetchSocialSubscriptions.mockResolvedValue([socialSubscription()]);
+		database.updateSocialSubscription.mockResolvedValue({});
 		const interaction = modalInteraction([
 			{ custom_id: "message", value: "Updated news" },
 		]);
@@ -803,20 +777,19 @@ describe("settings social providers", () => {
 			`social:save:Rss:${ChannelId}:42`,
 		);
 		await runner.run(interaction as never);
-		expect(prismaMock.guildSocialSubscription.update).toHaveBeenCalledWith({
-			where: {
-				guildId_channelId_sourceId: {
-					guildId: BigInt(GuildId),
-					channelId: BigInt(ChannelId),
-					sourceId,
-				},
+		expect(database.updateSocialSubscription).toHaveBeenCalledWith(
+			expect.anything(),
+			{
+				guildId: BigInt(GuildId),
+				channelId: BigInt(ChannelId),
+				sourceId: sourceId,
 			},
-			data: { message: "Updated news" },
-		});
+			{ message: "Updated news" },
+		);
 		expect(JSON.stringify(patchedBody())).toContain("Message saved.");
 	});
 	it("paginates subscriptions beyond Discord's select limit", async () => {
-		prismaMock.guildSocialSubscription.findMany.mockResolvedValue(
+		database.fetchSocialSubscriptions.mockResolvedValue(
 			Array.from({ length: 26 }, (_, index) =>
 				socialSubscription(BigInt(ChannelId), BigInt(index + 1)),
 			),
@@ -828,18 +801,18 @@ describe("settings social providers", () => {
 		expect(body).toContain("2 / 2");
 	});
 	it("reports database failure instead of presenting an empty provider as healthy", async () => {
-		prismaMock.guildSocialSubscription.findMany.mockRejectedValueOnce(
+		database.fetchSocialSubscriptions.mockRejectedValueOnce(
 			new Error("Database unavailable"),
 		);
 		await runner.run(selectInteraction("navigate", ["social:Rss"]) as never);
 		expect(JSON.stringify(patchedBody())).toContain(
 			"could not read the subscriptions",
 		);
-		expect(prismaMock.guildSocialSubscription.delete).not.toHaveBeenCalled();
+		expect(database.deleteSocialSubscription).not.toHaveBeenCalled();
 	});
 	it("counts social subscriptions in the server overview", async () => {
-		prismaMock.guildSocialSubscription.count.mockResolvedValue(4);
-		prismaMock.guildSubscription.count.mockResolvedValue(2);
+		database.countSocialSubscriptions.mockResolvedValue(4);
+		database.countGuildSubscriptions.mockResolvedValue(2);
 		await runner.run(selectInteraction("navigate", ["overview"]) as never);
 		expect(JSON.stringify(patchedBody())).toContain(
 			"Current notifications:** 6",
@@ -849,14 +822,14 @@ describe("settings social providers", () => {
 		const interaction = buttonInteraction(`social:remove:Rss:${ChannelId}:42`);
 		interaction.member = { ...interaction.member, permissions: "0" };
 		await runner.run(interaction as never);
-		expect(prismaMock.guildSocialSubscription.delete).not.toHaveBeenCalled();
-		expect(prismaMock.guildSocialSubscription.findMany).not.toHaveBeenCalled();
+		expect(database.deleteSocialSubscription).not.toHaveBeenCalled();
+		expect(database.fetchSocialSubscriptions).not.toHaveBeenCalled();
 	});
 });
 
 describe("settings generated controls", () => {
 	it("opens the message editor using the button generated by a selected subscription", async () => {
-		prismaMock.guildSocialSubscription.findMany.mockResolvedValue([
+		database.fetchSocialSubscriptions.mockResolvedValue([
 			{
 				guildId: BigInt(GuildId),
 				channelId: BigInt(ChannelId),
@@ -914,7 +887,7 @@ describe("settings generated controls", () => {
 		);
 	});
 	it("pages through Twitch subscriptions beyond the first 25", async () => {
-		prismaMock.guildSubscription.findMany.mockResolvedValue(
+		database.fetchGuildSubscriptions.mockResolvedValue(
 			Array.from({ length: 26 }, (_, index) =>
 				buildSubscription({
 					subscriptionId: BigInt(index + 1),
@@ -935,7 +908,7 @@ describe("settings generated controls", () => {
 
 describe("settings review regressions", () => {
 	it("keeps the Twitch test page after choosing a notification on page two", async () => {
-		prismaMock.guildSubscription.findMany.mockResolvedValue(
+		database.fetchGuildSubscriptions.mockResolvedValue(
 			Array.from({ length: 26 }, (_, index) =>
 				buildSubscription({
 					subscriptionId: BigInt(index + 1),
@@ -967,7 +940,7 @@ describe("settings review regressions", () => {
 			variables: [],
 			satisfied: true,
 		});
-		prismaMock.guildSocialSubscription.findMany.mockResolvedValue(
+		database.fetchSocialSubscriptions.mockResolvedValue(
 			["first", "second"].map((target, index) => ({
 				guildId: BigInt(GuildId),
 				channelId: BigInt(ChannelId),

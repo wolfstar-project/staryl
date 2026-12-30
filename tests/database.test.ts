@@ -1,13 +1,36 @@
 import type { Database } from "#lib/database";
 import {
+	claimSocialConnectionRefresh,
+	consumeOAuthState,
+	countGuildSubscriptions,
+	countSocialSources,
+	countSocialSubscriptions,
 	createDatabase,
+	createGuildSubscriptionWithinLimit,
+	createOAuthState,
+	createSocialSubscription,
+	deleteExpiredOAuthStates,
+	deleteGuildSubscription,
+	deleteOrphanedSocialSources,
+	deleteSocialSubscription,
+	deleteTwitchSubscription,
+	fetchGuildSubscription,
+	fetchGuildSubscriptions,
+	fetchNotificationsEnabled,
+	fetchSocialSubscriptions,
+	fetchTwitchSubscription,
+	fetchWebSubLease,
 	getDatabaseErrorCode,
+	saveSocialConnection,
+	setNotificationsEnabled,
 	SocialProviderName,
 	TwitchSubscriptionType,
+	updateGuildSubscription,
+	updateSocialSources,
+	updateSocialSubscription,
+	updateTwitchSubscriptions,
 } from "#lib/database";
 import { createSocialStore } from "#social/store";
-import { createGuildSubscriptionWithinLimit } from "#twitch/subscriptions";
-import { container } from "@wolfstar/http-framework";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -26,10 +49,9 @@ describe.skipIf(!Url)("database on Postgres", () => {
 		sql = new Client({ connectionString: Url });
 		await sql.connect();
 		database = createDatabase(Url!);
-		container.prisma = database;
 	});
 	afterAll(async () => {
-		await database.$disconnect();
+		await database.close();
 		await sql.end();
 	});
 	beforeEach(async () => {
@@ -38,50 +60,49 @@ describe.skipIf(!Url)("database on Postgres", () => {
 		);
 	});
 
-	const twitch = (streamerId: string) => ({
-		create: {
-			streamerId,
-			subscriptionId: `sub-${streamerId}`,
-			subscriptionType: TwitchSubscriptionType.StreamOnline,
-		},
-	});
-
-	const follow = (channelId: bigint, target = "feed", guildId = Guild) =>
-		database.guildSocialSubscription.create({
-			data: {
+	const addTwitch = (channelId: bigint, streamerId: string, limit = 5) =>
+		createGuildSubscriptionWithinLimit(
+			database,
+			{
+				guildId: Guild,
 				channelId,
-				message: null,
-				filters: {},
-				seenItemIds: ["a"],
-				guild: {
-					connectOrCreate: {
-						where: { id: guildId },
-						create: { id: guildId },
-					},
-				},
-				source: {
-					connectOrCreate: {
-						where: {
-							provider_target: { provider: SocialProviderName.Rss, target },
-						},
-						create: {
-							provider: SocialProviderName.Rss,
-							target,
-							displayName: `name of ${target}`,
-							nextCheckAt: new Date(Date.now() - 1000),
-						},
-					},
+				twitchSubscription: {
+					streamerId,
+					subscriptionId: `sub-${streamerId}`,
+					subscriptionType: TwitchSubscriptionType.StreamOnline,
 				},
 			},
-			select: null,
+			limit,
+		);
+
+	const follow = (channelId: bigint, target = "feed", guildId = Guild) =>
+		createSocialSubscription(database, {
+			guildId,
+			channelId,
+			message: null,
+			filters: {},
+			seenItemIds: ["a"],
+			source: {
+				provider: SocialProviderName.Rss,
+				target,
+				displayName: `name of ${target}`,
+				nextCheckAt: new Date(Date.now() - 1000),
+			},
 		});
 
 	it("stores a Twitch event under Twitch's own name and reads it back under ours", async () => {
 		await createGuildSubscriptionWithinLimit(
-			Guild,
-			2n,
-			"hello",
-			twitch("10"),
+			database,
+			{
+				guildId: Guild,
+				channelId: 2n,
+				message: "hello",
+				twitchSubscription: {
+					streamerId: "10",
+					subscriptionId: "sub-10",
+					subscriptionType: TwitchSubscriptionType.StreamOnline,
+				},
+			},
 			5,
 		);
 
@@ -90,12 +111,9 @@ describe.skipIf(!Url)("database on Postgres", () => {
 				'SELECT "subscriptionType"::text AS value FROM twitch_subscriptions',
 			),
 		).toBe("stream.online");
-		const found = await database.twitchSubscription.findFirst({
-			where: {
-				streamerId: "10",
-				subscriptionType: TwitchSubscriptionType.StreamOnline,
-			},
-			include: { guildSubscription: true },
+		const found = await fetchTwitchSubscription(database.orm, {
+			streamerId: "10",
+			subscriptionType: TwitchSubscriptionType.StreamOnline,
 		});
 		expect(found?.subscriptionType).toBe("StreamOnline");
 		expect(found?.guildSubscription).toMatchObject([
@@ -109,15 +127,7 @@ describe.skipIf(!Url)("database on Postgres", () => {
 
 	it("holds the limit when adds run at once, leaving no unused Twitch row", async () => {
 		const added = await Promise.all(
-			["1", "2", "3", "4", "5"].map((streamer) =>
-				createGuildSubscriptionWithinLimit(
-					Guild,
-					2n,
-					null,
-					twitch(streamer),
-					2,
-				),
-			),
+			["1", "2", "3", "4", "5"].map((streamer) => addTwitch(2n, streamer, 2)),
 		);
 
 		expect(added.filter(Boolean)).toHaveLength(2);
@@ -132,18 +142,19 @@ describe.skipIf(!Url)("database on Postgres", () => {
 		expect(
 			await value("SELECT count(*)::int AS value FROM social_source"),
 		).toBe(1);
-		const mine = await database.guildSocialSubscription.findMany({
-			where: { guildId: Guild, source: { provider: SocialProviderName.Rss } },
-			include: { source: true },
-			orderBy: { createdAt: "asc" },
-		});
+		const mine = await fetchSocialSubscriptions(
+			database.orm,
+			{ guildId: Guild, source: { provider: SocialProviderName.Rss } },
+			{ oldestFirst: true },
+		);
 		expect(mine.map((row) => row.source.displayName)).toEqual([
 			"name of feed",
 			"name of feed",
 		]);
 		expect(
-			await database.guildSocialSubscription.count({
-				where: { guildId: Guild, source: { provider: SocialProviderName.X } },
+			await countSocialSubscriptions(database.orm, {
+				guildId: Guild,
+				source: { provider: SocialProviderName.X },
 			}),
 		).toBe(0);
 	});
@@ -153,18 +164,13 @@ describe.skipIf(!Url)("database on Postgres", () => {
 		await follow(2n);
 		const key = { guildId: Guild, channelId: 1n, sourceId: 1n };
 
-		const taken = await database.guildSocialSubscription
-			.update({
-				where: { guildId_channelId_sourceId: key },
-				data: { channelId: 2n },
-			})
-			.catch(getDatabaseErrorCode);
-		const gone = await database.guildSocialSubscription
-			.delete({
-				where: { guildId_channelId_sourceId: { ...key, channelId: 7n } },
-				select: null,
-			})
-			.catch(getDatabaseErrorCode);
+		const taken = await updateSocialSubscription(database.orm, key, {
+			channelId: 2n,
+		}).catch(getDatabaseErrorCode);
+		const gone = await deleteSocialSubscription(database.orm, {
+			...key,
+			channelId: 7n,
+		}).catch(getDatabaseErrorCode);
 
 		expect(taken).toBe("unique-violation");
 		expect(gone).toBe("record-not-found");
@@ -173,17 +179,11 @@ describe.skipIf(!Url)("database on Postgres", () => {
 	it("moves a subscription and answers with the moved row", async () => {
 		await follow(1n);
 
-		const moved = await database.guildSocialSubscription.update({
-			where: {
-				guildId_channelId_sourceId: {
-					guildId: Guild,
-					channelId: 1n,
-					sourceId: 1n,
-				},
-			},
-			data: { channelId: 4n, message: undefined },
-			include: { source: true },
-		});
+		const moved = await updateSocialSubscription(
+			database.orm,
+			{ guildId: Guild, channelId: 1n, sourceId: 1n },
+			{ channelId: 4n, message: undefined },
+		);
 
 		expect(moved).toMatchObject({
 			channelId: 4n,
@@ -235,156 +235,99 @@ describe.skipIf(!Url)("database on Postgres", () => {
 			"INSERT INTO social_source (provider, target, display_name, next_check_at) VALUES ('Rss', 'orphan', 'x', now())",
 		);
 
-		const removed = await database.socialSource.deleteMany({
-			where: { id: { in: [1n, 2n] }, subscriptions: { none: {} } },
-		});
+		const removed = await deleteOrphanedSocialSources(database.orm, [1n, 2n]);
 
-		expect(removed).toEqual({ count: 1 });
+		expect(removed).toBe(1);
 		expect(await value("SELECT target AS value FROM social_source")).toBe(
 			"kept",
 		);
 	});
 
 	it("keeps the guild's switch", async () => {
-		const read = () =>
-			database.guild.findUnique({
-				where: { id: Guild },
-				select: { notificationsEnabled: true },
-			});
-		const set = (notificationsEnabled: boolean) =>
-			database.guild.upsert({
-				where: { id: Guild },
-				create: { id: Guild, notificationsEnabled },
-				update: { notificationsEnabled },
-				select: { id: true },
-			});
+		const read = () => fetchNotificationsEnabled(database.orm, Guild);
 
-		expect(await read()).toBeNull();
-		await set(false);
-		expect(await read()).toEqual({ notificationsEnabled: false });
-		await set(true);
-		expect(await read()).toEqual({ notificationsEnabled: true });
+		expect(await read()).toBe(true);
+		expect(await setNotificationsEnabled(database, Guild, false)).toBe(true);
+		expect(await read()).toBe(false);
+		expect(await setNotificationsEnabled(database, Guild, true)).toBe(false);
+		expect(await read()).toBe(true);
 	});
 
 	it("gives a token refresh to one process at a time", async () => {
 		const key = { provider: SocialProviderName.TikTok, target: "1:2" };
-		const data = {
+		await saveSocialConnection(database.orm, key, {
 			guildId: Guild,
 			displayName: "name",
 			credentials: "sealed",
 			expiresAt: new Date(),
 			refreshingUntil: null,
-		};
-		await database.socialConnection.upsert({
-			where: { provider_target: key },
-			create: { ...key, ...data },
-			update: data,
 		});
 		const claim = () =>
-			database.socialConnection.updateMany({
-				where: {
-					...key,
-					credentials: "sealed",
-					OR: [
-						{ refreshingUntil: null },
-						{ refreshingUntil: { lt: new Date() } },
-					],
-				},
-				data: { refreshingUntil: new Date(Date.now() + 60_000) },
-			});
+			claimSocialConnectionRefresh(
+				database.orm,
+				{ ...key, credentials: "sealed" },
+				new Date(Date.now() + 60_000),
+				new Date(),
+			);
 
-		expect(await claim()).toEqual({ count: 1 });
-		expect(await claim()).toEqual({ count: 0 });
+		expect(await claim()).toBe(1);
+		expect(await claim()).toBe(0);
 	});
 
 	it("consumes a connection state once, and only before it expires", async () => {
 		const state = (id: string, expiresAt: Date) =>
-			database.socialOAuthState.create({
-				data: {
-					id,
-					provider: SocialProviderName.TikTok,
-					guildId: Guild,
-					channelId: 2n,
-					userId: "3",
-					filters: {},
-					message: null,
-					expiresAt,
-				},
+			createOAuthState(database.orm, {
+				id,
+				provider: SocialProviderName.TikTok,
+				guildId: Guild,
+				channelId: 2n,
+				userId: "3",
+				filters: {},
+				message: null,
+				expiresAt,
 			});
 		await state("live", new Date(Date.now() + 60_000));
 		await state("old", new Date(Date.now() - 60_000));
 		const consume = (id: string) =>
-			database.socialOAuthState.deleteMany({
-				where: { id, expiresAt: { gt: new Date() } },
-			});
+			consumeOAuthState(database.orm, id, new Date());
 
-		expect(await consume("old")).toEqual({ count: 0 });
-		expect(await consume("live")).toEqual({ count: 1 });
-		expect(await consume("live")).toEqual({ count: 0 });
-		expect(
-			await database.socialOAuthState.deleteMany({
-				where: { expiresAt: { lt: new Date() } },
-			}),
-		).toEqual({ count: 1 });
+		expect(await consume("old")).toBe(0);
+		expect(await consume("live")).toBe(1);
+		expect(await consume("live")).toBe(0);
+		expect(await deleteExpiredOAuthStates(database.orm, new Date())).toBe(1);
 	});
 
 	it("edits and removes a Twitch follow, then the row nobody uses", async () => {
-		await createGuildSubscriptionWithinLimit(Guild, 2n, null, twitch("10"), 5);
+		await addTwitch(2n, "10");
 		await createGuildSubscriptionWithinLimit(
-			Guild,
-			3n,
-			null,
-			{ connect: { id: 1n } },
+			database,
+			{ guildId: Guild, channelId: 3n, twitchSubscription: { id: 1n } },
 			5,
 		);
 		const key = { guildId: Guild, channelId: 2n, subscriptionId: 1n };
-		const where = { guildId_channelId_subscriptionId: key };
 
-		await database.guildSubscription.update({
-			where,
-			data: { message: "hi" },
-		});
-		expect(
-			await database.guildSubscription.findUnique({
-				where,
-				include: { twitchSubscription: true },
-			}),
-		).toMatchObject({
+		await updateGuildSubscription(database.orm, key, { message: "hi" });
+		expect(await fetchGuildSubscription(database.orm, key)).toMatchObject({
 			message: "hi",
 			twitchSubscription: { streamerId: "10" },
 		});
+		expect(await countGuildSubscriptions(database.orm, Guild)).toBe(2);
 		expect(
-			await database.guildSubscription.count({ where: { guildId: Guild } }),
-		).toBe(2);
-		expect(
-			await database.guildSubscription.findMany({
-				where: { guildId: Guild, channelId: 3n },
-				include: { twitchSubscription: true },
-			}),
+			await fetchGuildSubscriptions(database.orm, Guild, { channelId: 3n }),
 		).toMatchObject([
 			{ twitchSubscription: { subscriptionType: "StreamOnline" } },
 		]);
 
 		expect(
-			await database.twitchSubscription.updateMany({
-				where: { subscriptionId: "sub-10" },
-				data: { subscriptionId: "new", revokedReason: null },
+			await updateTwitchSubscriptions(database.orm, "sub-10", {
+				subscriptionId: "new",
+				revokedReason: null,
 			}),
-		).toEqual({ count: 1 });
-		await database.guildSubscription.delete({ where, select: null });
-		await database.guildSubscription.delete({
-			where: {
-				guildId_channelId_subscriptionId: { ...key, channelId: 3n },
-			},
-			select: null,
-		});
-		await database.twitchSubscription.delete({
-			where: { id: 1n },
-			select: null,
-		});
-		expect(
-			await database.twitchSubscription.findFirst({ where: { id: 1n } }),
-		).toBeNull();
+		).toBe(1);
+		await deleteGuildSubscription(database.orm, key);
+		await deleteGuildSubscription(database.orm, { ...key, channelId: 3n });
+		await deleteTwitchSubscription(database.orm, 1n);
+		expect(await fetchTwitchSubscription(database.orm, { id: 1n })).toBeNull();
 	});
 
 	it("records a WebSub request against the channel it was made for", async () => {
@@ -392,22 +335,19 @@ describe.skipIf(!Url)("database on Postgres", () => {
 		const where = { provider: SocialProviderName.Rss, target: "channel" };
 		const requestedAt = new Date();
 
-		await database.socialSource.updateMany({
-			where,
-			data: { websubRequestedAt: requestedAt },
+		await updateSocialSources(database.orm, where, {
+			websubRequestedAt: requestedAt,
 		});
-		expect(await database.socialSource.count({ where })).toBe(1);
+		expect(await countSocialSources(database.orm, where)).toBe(1);
+		expect(await fetchWebSubLease(database.orm, where)).toMatchObject({
+			websubRequestedAt: requestedAt,
+		});
 		expect(
-			await database.socialSource.findUnique({
-				where: { provider_target: where },
-				select: { websubExpiresAt: true, websubRequestedAt: true },
-			}),
-		).toMatchObject({ websubRequestedAt: requestedAt });
-		expect(
-			await database.socialSource.updateMany({
-				where: { ...where, websubRequestedAt: requestedAt },
-				data: { websubRequestedAt: null },
-			}),
-		).toEqual({ count: 1 });
+			await updateSocialSources(
+				database.orm,
+				{ ...where, websubRequestedAt: requestedAt },
+				{ websubRequestedAt: null },
+			),
+		).toBe(1);
 	});
 });

@@ -70,10 +70,10 @@
   in `dependencies` automatically. `@wolfstar/shared-http-pieces/register` is
   the one remaining explicit side-effect import, since command/route
   registration isn't part of this auto-activation.
-- **Database**: PostgreSQL with Prisma 8. Every query lives in
-  `src/lib/database.ts`. Models use `@@map()` for snake_case table names,
-  `@map()` for snake_case column names. `DATABASE_URL` has no default
-  (`src/lib/setup/prisma.ts`) — the boot stops without it.
+- **Database**: PostgreSQL with Prisma 8. Every query is a storage function in
+  `src/lib/database/<domain>/storage.ts`. Models use `@@map()` for snake_case
+  table names, `@map()` for snake_case column names. `DATABASE_URL` has no
+  default (`src/lib/setup/prisma.ts`) — the boot stops without it.
 - **Event System**: Twitch EventSub webhooks trigger internal events
   (`Events.TwitchStreamOnline`, `Events.TwitchStreamOffline`) that listeners
   handle

@@ -1,4 +1,5 @@
 import type { ApiRequest, ApiResponse } from "@wolfstar/plugin-api";
+import { fetchSocialSubscription } from "#lib/database";
 import { parseSourceId, removeSocialSubscription } from "#social/subscriptions";
 import { authorizeGuildRequest, parseSnowflake } from "#utils/guildApi/auth";
 import {
@@ -27,10 +28,7 @@ export class UserRoute extends Route {
 
 		const key = { guildId: guild.guildId, channelId, sourceId };
 		const found = await Result.fromAsync(() =>
-			this.container.prisma.guildSocialSubscription.findUnique({
-				where: { guildId_channelId_sourceId: key },
-				include: { source: true },
-			}),
+			fetchSocialSubscription(this.container.prisma.orm, key),
 		);
 		if (found.isErr()) {
 			response.error(500, "database");

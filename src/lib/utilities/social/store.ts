@@ -6,7 +6,12 @@ import type {
 	SocialSource,
 } from "#lib/database";
 import type { CheckPlan } from "#social/schedule";
-import { SocialProviderName } from "#lib/database";
+import {
+	SocialProviderName,
+	fetchDueSources,
+	updateSocialDelivery,
+	updateSocialSources,
+} from "#lib/database";
 
 /** A subscription as the poller reads it, with the switch of its guild. */
 export type PolledSubscription = GuildSocialSubscription & {
@@ -67,18 +72,19 @@ export interface SocialStore {
 	): Promise<void>;
 }
 
-export function createSocialStore(prisma: Database): SocialStore {
+export function createSocialStore(db: Database): SocialStore {
 	return {
 		findDueSources(provider, now, limit) {
-			return prisma.socialSource.findDue(provider, now, limit);
+			return fetchDueSources(db.orm, provider, now, limit);
 		},
 		async claimSource(
 			{ id, claimedUntil, lastCheckedAt, provider, checkRequested },
 			leaseUntil,
 		) {
-			const { count } = await prisma.socialSource.updateMany({
-				where: { id, claimedUntil, lastCheckedAt },
-				data: {
+			const count = await updateSocialSources(
+				db.orm,
+				{ id, claimedUntil, lastCheckedAt },
+				{
 					claimedUntil: leaseUntil,
 					checkRequested: false,
 					// Persist a full-read marker before consuming a push, so failure or process death cannot lose it.
@@ -86,42 +92,42 @@ export function createSocialStore(prisma: Database): SocialStore {
 						? { state: null }
 						: {}),
 				},
-			});
+			);
 			return count === 1;
 		},
 		async renewClaim(id, lease, leaseUntil) {
-			const { count } = await prisma.socialSource.updateMany({
-				where: { id, claimedUntil: lease },
-				data: { claimedUntil: leaseUntil },
-			});
+			const count = await updateSocialSources(
+				db.orm,
+				{ id, claimedUntil: lease },
+				{ claimedUntil: leaseUntil },
+			);
 			return count === 1;
 		},
 		async deferSource(id, until, retryRead = false) {
-			await prisma.socialSource.updateMany({
-				where: { id },
-				data: {
+			await updateSocialSources(
+				db.orm,
+				{ id },
+				{
 					nextCheckAt: until,
 					checkRequested: false,
 					...(retryRead ? { state: null } : {}),
 				},
-			});
+			);
 		},
 		async recordCheck(id, lease, { state, ...record }) {
-			await prisma.socialSource.updateMany({
-				where: { id, claimedUntil: lease },
-				data: {
+			await updateSocialSources(
+				db.orm,
+				{ id, claimedUntil: lease },
+				{
 					...record,
 					claimedUntil: null,
 					...(state === undefined ? {} : { state }),
 				},
-			});
+			);
 		},
 		async updateSubscription(key, update) {
-			// `updateMany` because a member can remove the subscription while it is being checked.
-			await prisma.guildSocialSubscription.updateMany({
-				where: key,
-				data: update,
-			});
+			// A count rather than a row, because a member can remove the subscription while it is being checked.
+			await updateSocialDelivery(db.orm, key, update);
 		},
 	};
 }

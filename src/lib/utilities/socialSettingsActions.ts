@@ -3,6 +3,7 @@ import type {
 	ModalSubmitInteraction,
 } from "@wolfstar/http-framework";
 import type { AnyNamespace, TFunction } from "@wolfstar/plugin-i18next";
+import { updateSocialSubscription } from "#lib/database";
 import { DefaultSocialFilters } from "#social/filters";
 import { escapeInlineText } from "#social/notifications";
 import {
@@ -198,16 +199,15 @@ export async function handleSocialSettings(
 			}
 		} else if (subscription) {
 			const result = await Result.fromAsync(() =>
-				container.prisma.guildSocialSubscription.update({
-					where: {
-						guildId_channelId_sourceId: {
-							guildId: subscription.guildId,
-							channelId: subscription.channelId,
-							sourceId: subscription.sourceId,
-						},
+				updateSocialSubscription(
+					container.prisma.orm,
+					{
+						guildId: subscription.guildId,
+						channelId: subscription.channelId,
+						sourceId: subscription.sourceId,
 					},
-					data: { message },
-				}),
+					{ message },
+				),
 			);
 			if (result.isErr())
 				container.logger.error(

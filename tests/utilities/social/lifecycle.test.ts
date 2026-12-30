@@ -3,6 +3,16 @@ import { addSocialSubscription } from "#social/subscriptions";
 import { ok } from "@sapphire/result";
 import { container } from "@wolfstar/http-framework";
 import { expect, it, vi } from "vitest";
+import { database } from "../../helpers/database.ts";
+
+vi.mock(
+	"#lib/database/guild/storage",
+	async () => (await import("../../helpers/database.ts")).guildStorage,
+);
+vi.mock(
+	"#lib/database/social/storage",
+	async () => (await import("../../helpers/database.ts")).socialStorage,
+);
 const state = vi.hoisted(() => ({ saved: false }));
 const provider = vi.hoisted(() => ({
 	name: "YouTube",
@@ -29,16 +39,12 @@ it("saves the baseline before a hub can verify the new source", async () => {
 		expect(state.saved).toBe(true);
 		return ok(undefined);
 	});
-	container.prisma = {
-		guildSocialSubscription: {
-			count: vi.fn().mockResolvedValue(0),
-			findFirst: vi.fn().mockResolvedValue(null),
-			create: vi.fn().mockImplementation(async () => {
-				state.saved = true;
-				return {};
-			}),
-		},
-	} as never;
+	container.prisma = { orm: {} } as never;
+	database.countSocialSubscriptions.mockResolvedValue(0);
+	database.fetchFirstSocialSubscription.mockResolvedValue(null);
+	database.createSocialSubscription.mockImplementation(async () => {
+		state.saved = true;
+	});
 	const result = await addSocialSubscription({
 		guildId: 1n,
 		channelId: 2n,
