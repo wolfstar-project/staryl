@@ -13,9 +13,8 @@ when the schema changes).
 - Build: `pnpm build` (`stars build`, using tsdown / rolldown)
 - Lint + format: `pnpm lint` (oxlint + oxfmt --check); auto-fix with
   `pnpm lint:fix`
-- Prisma 8. The data contract is `prisma/contract.prisma`;
-  `pnpm prisma:generate` writes `contract.json` and `contract.d.ts` to
-  `src/generated/prisma/`.
+- Prisma 8. The data contract is `src/contract.prisma`; `pnpm prisma:generate`
+  writes `contract.json` and `contract.d.ts` to `src/generated/prisma/`.
 - Every query lives in `src/lib/database.ts`, which offers only the operations
   the bot makes. Add one there before a caller needs it.
 - No `migrations/` directory exists; the schema is applied with
@@ -110,9 +109,9 @@ command, against `DATABASE_DIRECT_URL` (Postgres without PgBouncer), so a
 deployment only goes live once its schema is applied. `db update` refuses a
 change that would lose data: the deployment then fails and the previous one
 keeps running, and the change has to be applied by hand. Anywhere else, run
-`pnpm exec prisma db update` yourself after a change to
-`prisma/contract.prisma`: without the tables the bot still boots, but the social
-poller logs an error on every tick.
+`pnpm exec prisma db update` yourself after a change to `src/contract.prisma`:
+without the tables the bot still boots, but the social poller logs an error on
+every tick.
 
 ### Environment variables
 

@@ -1,36 +1,11 @@
 // use prisma-8
 // The data contract of the bot. `pnpm prisma:generate` writes what the app reads from it;
 // `prisma db update` applies it to a database.
-
-capabilities {
-  conn.interactiveTransactions
-  db.checkConstraint
-  db.defaultInInsert
-  db.distinctOn
-  db.forKeyShare
-  db.forNoKeyUpdate
-  db.forShare
-  db.forUpdate
-  db.fullJoin
-  db.indexNullsOrder
-  db.insertOnConflictSkip
-  db.insertOnConflictTarget
-  db.insertOnConflictWithoutTarget
-  db.jsonAgg
-  db.jsonAggWithoutTruncation
-  db.lateral
-  db.lockNowait
-  db.lockOf
-  db.lockSkipLocked
-  db.outerReferencesInDerivedTables
-  db.returning
-  db.rightJoin
-  db.scalarList
-}
+// Every constraint and index is named, so the contract states the names the database has.
 
 namespace public {
   model Guild {
-    id                   BigInt                    @id
+    id                   BigInt                    @id(map: "guild_pkey")
     // Off stops every notification of the guild. Its subscriptions stay, and so does what they have seen.
     notificationsEnabled Boolean                   @default(true) @map("notifications_enabled")
     socialSubscriptions  GuildSocialSubscription[]
@@ -42,7 +17,7 @@ namespace public {
   // One followed account, feed or channel. Shared by every guild that follows it, so it is checked
   // once however many guilds subscribe.
   model SocialSource {
-    id                BigInt                                @id @default(autoincrement())
+    id                BigInt                                @id(map: "social_source_pkey") @default(autoincrement())
     provider          pg.enum(SocialProviderName)
     target            String(storage: varchar, length: 512)
     displayName       String(storage: varchar, length: 200) @map("display_name")
@@ -78,17 +53,17 @@ namespace public {
     seenItemIds    String?[]?                             @map("seen_item_ids")
     deliveryError  pg.enum(SocialDeliveryError)?          @map("delivery_error")
     createdAt      TimestamptzJsDate                      @default(now()) @onCreate(now()) @map("created_at")
-    guild          Guild                                  @relation(fields: [guildId], references: [id], onDelete: Cascade, onUpdate: Cascade, index: false)
+    guild          Guild                                  @relation(fields: [guildId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "guild_social_subscription_guild_id_fkey", index: false)
     // Restrict: a cleanup racing a new subscription must fail, not cascade over the row just added.
-    source         SocialSource                           @relation(fields: [sourceId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+    source         SocialSource                           @relation(fields: [sourceId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "guild_social_subscription_source_id_fkey")
 
-    @@id([guildId, channelId, sourceId])
+    @@id([guildId, channelId, sourceId], map: "guild_social_subscription_pkey")
     @@index([sourceId], map: "guild_social_subscription_source_id_idx")
     @@map("guild_social_subscription")
   }
 
   model TwitchSubscription {
-    id                BigInt                                @id @default(autoincrement())
+    id                BigInt                                @id(map: "twitch_subscriptions_pkey") @default(autoincrement())
     streamerId        String(storage: varchar, length: 10)  @map("streamer_id")
     subscriptionId    String(storage: varchar, length: 36)  @map("subscription_id")
     subscriptionType  pg.enum(TwitchSubscriptionType)
@@ -105,10 +80,10 @@ namespace public {
     channelId          BigInt                                 @map("channel_id")
     message            String(storage: varchar, length: 200)?
     subscriptionId     BigInt                                 @map("subscription_id")
-    guild              Guild                                  @relation(fields: [guildId], references: [id], onDelete: Cascade, onUpdate: Cascade, index: false)
-    twitchSubscription TwitchSubscription                     @relation(fields: [subscriptionId], references: [id], onDelete: NoAction, onUpdate: NoAction, index: false)
+    guild              Guild                                  @relation(fields: [guildId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "guild_subscription_guild_id_fkey", index: false)
+    twitchSubscription TwitchSubscription                     @relation(fields: [subscriptionId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "guild_subscription_subscription_id_fkey", index: false)
 
-    @@id([guildId, channelId, subscriptionId])
+    @@id([guildId, channelId, subscriptionId], map: "guild_subscription_pkey")
     @@map("guild_subscription")
   }
 
@@ -122,12 +97,12 @@ namespace public {
     expiresAt       TimestamptzJsDate                     @map("expires_at")
     refreshingUntil TimestamptzJsDate?                    @map("refreshing_until")
 
-    @@id([provider, target])
+    @@id([provider, target], map: "social_connection_pkey")
     @@map("social_connection")
   }
 
   model SocialOAuthState {
-    id        String(storage: varchar, length: 64)   @id
+    id        String(storage: varchar, length: 64)   @id(map: "social_oauth_state_pkey")
     provider  pg.enum(SocialProviderName)
     guildId   BigInt                                 @map("guild_id")
     channelId BigInt                                 @map("channel_id")

@@ -158,10 +158,8 @@ src/
 │   ├── structures/             # Core classes (ScheduleHandler, stores)
 │   ├── types/                  # TypeScript type definitions and enums
 │   └── utilities/              # Helper functions (Discord API, Twitch, mentions)
-└── locales/                    # Translation JSON files organized by locale
-
-prisma/
-└── contract.prisma             # Database schema
+├── locales/                    # Translation JSON files organized by locale
+└── contract.prisma             # Database schema (Prisma data contract)
 ```
 
 ## Code style
@@ -245,7 +243,7 @@ export class ExampleMiddleware extends Middleware {
 
 ### Database changes
 
-After modifying `prisma/contract.prisma`, always emit the contract again:
+After modifying `src/contract.prisma`, always emit the contract again:
 
 ```bash
 pnpm prisma:generate

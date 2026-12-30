@@ -57,7 +57,7 @@ jobs:
       - name: 📦 Install dependencies (root only, no scripts)
         run: pnpm install --filter . --ignore-scripts
 
-      - name: 🔼 Generate Prisma Client
+      - name: 🔼 Generate Prisma contract
         run: pnpm prisma:generate
 
       - name: 🏗️ Build project
@@ -92,7 +92,7 @@ jobs:
       - name: 📦 Install dependencies (root only, no scripts)
         run: pnpm install --filter . --ignore-scripts
 
-      - name: 🔼 Generate Prisma Client
+      - name: 🔼 Generate Prisma contract
         run: pnpm prisma:generate
 
       - name: 🗄️ Apply the schema to the test database
