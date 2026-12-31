@@ -121,10 +121,8 @@ namespace public {
     @@map("twitch_subscriptions_subscription_type_enum")
   }
 
+  // Prisma cannot reorder a native enum. Keep the database's order and add new values at the end.
   native_enum SocialProviderName {
-    TikTok = "TikTok"
-    Instagram = "Instagram"
-    X = "X"
     Rss = "Rss"
     Reddit = "Reddit"
     Bluesky = "Bluesky"
@@ -132,6 +130,9 @@ namespace public {
     YouTube = "YouTube"
     TwitchVideos = "TwitchVideos"
     TwitchClips = "TwitchClips"
+    TikTok = "TikTok"
+    Instagram = "Instagram"
+    X = "X"
     @@map("social_provider_name_enum")
   }
 
