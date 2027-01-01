@@ -34,7 +34,10 @@ interface TikTokTokenResponse {
 	refresh_token: string;
 	expires_in: number;
 	open_id: string;
-	scope: string;
+	scope?: string;
+	error?: string;
+	error_description?: string;
+	log_id?: string;
 }
 interface TikTokVideo {
 	id: string;
@@ -73,12 +76,22 @@ export function createTikTokApi(
 		);
 		if (result.isErr()) return err(result.unwrapErr());
 		const token = result.unwrap();
+		if (token.error) {
+			logTikTokRefusal("token", token);
+			return err({ _tag: "AuthFailed" });
+		}
+		const scopes = token.scope?.split(",") ?? [];
+		if (!scopes.includes("video.list")) {
+			container.logger.warn(
+				`[tiktok] The owner did not grant video.list (granted: ${scopes.join(", ") || "nothing"})`,
+			);
+			return err({ _tag: "AuthFailed" });
+		}
 		if (
 			!token.access_token ||
 			!token.refresh_token ||
 			!token.open_id ||
-			!(token.expires_in > 0) ||
-			!token.scope?.split(",").includes("video.list")
+			!(token.expires_in > 0)
 		)
 			return err({ _tag: "AuthFailed" });
 		if (previous && previous.accountId !== token.open_id)
@@ -106,11 +119,21 @@ export function createTikTokApi(
 					"content-type": "application/json",
 				},
 			},
+			async (response) => {
+				const parsed = await Results.fromAsync(() => response.json());
+				const body = parsed.unwrapOr(null) as TikTokEnvelope<T> | null;
+				logTikTokApiRefusal(path, body?.error?.code ?? response.status);
+				return toHttpFailure(
+					response.status,
+					response.headers.get("retry-after"),
+				);
+			},
 		);
 		if (result.isErr()) return err(result.unwrapErr());
 		const body = result.unwrap();
 
 		if (body.error?.code && body.error.code !== "ok") {
+			logTikTokApiRefusal(path, body.error.code);
 			if (body.error.code === "access_token_invalid")
 				return err({ _tag: "AuthFailed" });
 			if (body.error.code === "rate_limit_exceeded")
@@ -244,6 +267,22 @@ export function createTikTokProvider(
 	};
 }
 
+/** TikTok's own error code, description and request ID. They carry no code, token or secret. */
+function logTikTokRefusal(
+	endpoint: string,
+	body: { error?: unknown; error_description?: unknown; log_id?: unknown },
+) {
+	container.logger.warn(
+		`[tiktok] ${endpoint} request refused: ${String(body.error)} (${String(body.error_description)}, log_id ${String(body.log_id)})`,
+	);
+}
+
+function logTikTokApiRefusal(path: string, reason: string | number) {
+	container.logger.warn(
+		`[tiktok] ${path.split("?", 1)[0]} request refused: ${reason}`,
+	);
+}
+
 /** Invalid grants require owner authorization again; service outages remain retryable. */
 async function classifyTikTokTokenFailure(
 	response: Response,
@@ -251,6 +290,7 @@ async function classifyTikTokTokenFailure(
 	const parsed = await Results.fromAsync(() => response.json());
 	const body = parsed.unwrapOr(null);
 	const code = isObject(body) && "error" in body ? body.error : null;
+	if (isObject(body)) logTikTokRefusal("token", body);
 	if (
 		typeof code === "string" &&
 		[

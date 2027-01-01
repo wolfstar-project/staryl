@@ -17,6 +17,11 @@ server-side and baselines the account before linking it. Use
 another channel. Remove an existing link before reconnecting to change its
 filters. Each server must obtain its own authorization.
 
+When connecting fails, the browser only says so. The bot's log names the step
+that refused it, in a line that starts with `[social-oauth]`, and TikTok's own
+error in one that starts with `[tiktok]`. Neither holds the code, the state or a
+token. A link works once: run `connect` again rather than reloading the page.
+
 Set a stable `SOCIAL_TOKEN_KEY` to 32 random bytes encoded as 64 hexadecimal
 characters. Tokens are AES-256-GCM encrypted in `SocialConnection`; protect and
 back up that key. Losing it requires reconnection. Credentials are never stored

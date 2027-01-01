@@ -133,29 +133,45 @@ export async function beginSocialConnection(
 	return ok(client.authorize(state));
 }
 
+/** The browser only hears that connecting failed, so the log keeps which step refused it. */
+function refuseConnection(client: ConnectedAccountApi, reason: string) {
+	container.logger.warn(
+		`[social-oauth] ${client.name} connection refused: ${reason}`,
+	);
+	return false;
+}
+
 export async function finishSocialConnection(
 	client: ConnectedAccountApi,
 	state: string,
 	code: string,
 ) {
-	if (!client.configured || !/^[a-f\d]{64}$/i.test(state)) return false;
+	if (!client.configured)
+		return refuseConnection(client, "the provider is not configured");
+	if (!/^[a-f\d]{64}$/i.test(state))
+		return refuseConnection(client, "the state is malformed");
 	const pending = await fetchOAuthState(container.prisma.orm, hashState(state));
 	if (
 		!pending ||
 		pending.provider !== client.name ||
 		pending.expiresAt.getTime() <= Date.now()
 	)
-		return false;
+		return refuseConnection(client, "the state is unknown, used or expired");
 	if (!(await canManageSocialGuild(String(pending.guildId), pending.userId)))
-		return false;
+		return refuseConnection(client, "the member cannot manage the server");
 	const consumed = await consumeOAuthState(
 		container.prisma.orm,
 		pending.id,
 		new Date(),
 	);
-	if (consumed !== 1) return false;
+	if (consumed !== 1)
+		return refuseConnection(client, "the state was already used");
 	const grant = await client.exchange(code);
-	if (grant.isErr()) return false;
+	if (grant.isErr())
+		return refuseConnection(
+			client,
+			`the code exchange failed (${grant.unwrapErr()._tag})`,
+		);
 	const token = grant.unwrap();
 	const target = `${pending.guildId}:${token.accountId}`;
 	const data = {
@@ -187,7 +203,10 @@ export async function finishSocialConnection(
 			filters: parseSocialFilters(pending.filters),
 		});
 		if (added.isErr() && added.unwrapErr() !== "commands/social:addDuplicated")
-			return false;
+			return refuseConnection(
+				client,
+				`the subscription was not added (${added.unwrapErr()})`,
+			);
 	}
 
 	await updateSocialSources(

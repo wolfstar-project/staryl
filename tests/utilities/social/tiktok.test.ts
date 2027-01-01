@@ -2,7 +2,14 @@ import {
 	createTikTokApi,
 	createTikTokProvider,
 } from "#social/providers/tiktok";
-import { expect, it, vi } from "vitest";
+import { container } from "@wolfstar/http-framework";
+import { beforeEach, expect, it, vi } from "vitest";
+
+const warn = vi.fn();
+beforeEach(() => {
+	warn.mockClear();
+	container.logger = { warn } as never;
+});
 const env = {
 	TIKTOK_CLIENT_KEY: "key",
 	TIKTOK_CLIENT_SECRET: "secret",
@@ -127,4 +134,70 @@ it("keeps token endpoint outages retryable", async () => {
 	expect(
 		(await createTikTokApi({ fetch: request, env }).refresh(token)).unwrapErr(),
 	).toEqual({ _tag: "Unavailable" });
+});
+it.each([200, 401])(
+	"logs why TikTok refused the code, without any credential (HTTP %i)",
+	async (status) => {
+		const request = vi.fn<typeof fetch>().mockResolvedValue(
+			Response.json(
+				{
+					error: "invalid_client",
+					error_description: "Client secret is incorrect",
+					log_id: "log-1",
+				},
+				{ status },
+			),
+		);
+		const result = await createTikTokApi({ fetch: request, env }).exchange(
+			"private-code",
+		);
+		expect(result.unwrapErr()).toEqual({ _tag: "AuthFailed" });
+		expect(warn).toHaveBeenCalledExactlyOnceWith(
+			"[tiktok] token request refused: invalid_client (Client secret is incorrect, log_id log-1)",
+		);
+	},
+);
+it("logs the granted scopes when the owner leaves out their videos", async () => {
+	const request = vi.fn<typeof fetch>().mockResolvedValue(
+		Response.json({
+			access_token: "private-access",
+			refresh_token: "private-refresh",
+			open_id: "owner",
+			expires_in: 7200,
+			scope: "user.info.basic",
+		}),
+	);
+	const result = await createTikTokApi({ fetch: request, env }).exchange(
+		"private-code",
+	);
+	expect(result.unwrapErr()).toEqual({ _tag: "AuthFailed" });
+	expect(warn).toHaveBeenCalledExactlyOnceWith(
+		"[tiktok] The owner did not grant video.list (granted: user.info.basic)",
+	);
+});
+it("logs why TikTok refused the profile", async () => {
+	const request = vi
+		.fn<typeof fetch>()
+		.mockResolvedValueOnce(
+			Response.json({
+				access_token: "private-access",
+				refresh_token: "private-refresh",
+				open_id: "owner",
+				expires_in: 7200,
+				scope: "user.info.basic,video.list",
+			}),
+		)
+		.mockResolvedValueOnce(
+			Response.json(
+				{ error: { code: "scope_not_authorized" } },
+				{ status: 401 },
+			),
+		);
+	const result = await createTikTokApi({ fetch: request, env }).exchange(
+		"private-code",
+	);
+	expect(result.isErr()).toBe(true);
+	expect(warn).toHaveBeenCalledExactlyOnceWith(
+		"[tiktok] user/info/ request refused: scope_not_authorized",
+	);
 });
