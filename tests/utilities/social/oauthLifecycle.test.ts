@@ -4,7 +4,7 @@ import {
 	beginSocialConnection,
 } from "#social/connectedAccounts";
 import { DefaultSocialFilters } from "#social/filters";
-import { ok } from "@sapphire/result";
+import { err, ok } from "@sapphire/result";
 import { container } from "@wolfstar/http-framework";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { database } from "../../helpers/database.ts";
@@ -41,10 +41,12 @@ const client: ConnectedAccountApi = {
 	media: vi.fn(),
 };
 const state = "ab".repeat(32);
+const warn = vi.fn();
 beforeEach(() => {
 	vi.clearAllMocks();
 	vi.stubEnv("SOCIAL_TOKEN_KEY", "cd".repeat(32));
 	container.prisma = { orm: {} } as never;
+	container.logger = { warn } as never;
 	database.fetchOAuthState.mockResolvedValue({
 		id: "hash",
 		provider: "Instagram",
@@ -143,4 +145,13 @@ it("stores only a hash of a new OAuth state and includes the selected channel", 
 		channelId: 2n,
 	});
 	expect(database.createOAuthState.mock.calls[0][1].id).not.toBe(raw);
+});
+it("logs which step refused the connection, without the code or the state", async () => {
+	vi.mocked(client.exchange).mockResolvedValue(err({ _tag: "AuthFailed" }));
+	expect(await finishSocialConnection(client, state, "private-code")).toBe(
+		false,
+	);
+	expect(warn).toHaveBeenCalledExactlyOnceWith(
+		"[social-oauth] Instagram connection refused: the code exchange failed (AuthFailed)",
+	);
 });

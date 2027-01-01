@@ -15,7 +15,12 @@ import { Route } from "@wolfstar/plugin-api";
 })
 export class UserRoute extends Route {
 	public async run(request: ApiRequest, response: ApiResponse) {
-		const { state, code } = request.query;
+		const { state, code, error } = request.query;
+		// The platform sends its own error instead of a code when the owner or the platform refuses.
+		if (typeof error === "string")
+			container.logger.warn(
+				`[tiktok] Authorization refused: ${JSON.stringify(error.slice(0, 100))}`,
+			);
 		const result = await Result.fromAsync(() =>
 			typeof state === "string" && typeof code === "string"
 				? finishSocialConnection(createTikTokApi(), state, code)
